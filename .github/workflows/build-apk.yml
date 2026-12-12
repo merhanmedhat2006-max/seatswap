@@ -38,6 +38,9 @@ jobs:
       - name: Dependencies
         run: flutter pub get
 
+      - name: Raise the compileSdk of plugin modules pinned too low
+        run: python3 tool/patch_plugins.py
+
       - name: Analyze (informational)
         run: flutter analyze || true
 
