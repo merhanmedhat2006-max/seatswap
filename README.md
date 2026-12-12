@@ -67,7 +67,7 @@ lib/theme.dart             brand colours from the logo
 supabase/schema.sql        the whole backend in one file
 tool/patch_android.py      Android manifest, permissions, icons, release lint
 assets/logo/               logo and wordmark
-assets/android/res/        launcher icons (legacy + adaptive)
+assets/android_res/res/        launcher icons (legacy + adaptive)
 ```
 
 ## Notes

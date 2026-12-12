@@ -18,7 +18,7 @@ import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 manifest = root / "android/app/src/main/AndroidManifest.xml"
-res_src = root / "assets/android/res"
+res_src = root / "assets/android_res/res"
 res_dst = root / "android/app/src/main/res"
 root_gradle = root / "android/build.gradle.kts"
 root_gradle_groovy = root / "android/build.gradle"
