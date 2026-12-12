@@ -125778,7 +125778,9 @@ if(r==="cancelled"||r==="no_show"||r==="completed")return!0
 s=a.y
 if(s==null)return!1
 r=s.z
-return r==="arrived"||r==="cancelled"},
+if(r==="cancelled")return!0
+if(r==="arrived")return a.x
+return!1},
 gapT(){var s=J.fS(this.e,new A.aRk(this))
 s=A.V(s,s.$ti.i("D.E"))
 return s},
