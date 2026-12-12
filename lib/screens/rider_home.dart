@@ -66,6 +66,8 @@ class _RiderHomeState extends State<RiderHome> {
   List<Ride> get _filtered {
     final String q = _query.trim().toLowerCase();
     final List<Ride> out = _rides.where((Ride r) {
+      // Second line of defence: a finished or cancelled ride never shows here.
+      if (!r.isOpen) return false;
       if (_kind != 'all' && r.kind != _kind) return false;
       if (r.price > _maxPrice) return false;
       final double? d = r.distanceFromPoint(locationService.lat, locationService.lng);

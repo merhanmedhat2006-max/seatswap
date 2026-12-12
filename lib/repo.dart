@@ -180,7 +180,9 @@ class SupabaseRepo extends SeatRepo {
     final List<Map<String, dynamic>> data = rowsOf(await client
         .from('rides')
         .select(rideSelect)
-        .neq('status', 'cancelled')
+        // Only rides a rider can still take. This is the query, not a filter on
+        // the page, so every caller of rides() gets the same answer.
+        .inFilter('status', <String>['scheduled', 'boarding'])
         .gte('depart_at', from.toUtc().toIso8601String())
         .order('depart_at', ascending: true));
     final Map<String, int> counts = await _waitlistCounts();
