@@ -1,0 +1,235 @@
+import 'package:flutter/material.dart';
+
+import '../i18n.dart';
+import '../models.dart';
+import '../repo.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'ride_detail.dart';
+
+class MyBookingsScreen extends StatefulWidget {
+  const MyBookingsScreen({super.key, required this.repo});
+
+  final SeatRepo repo;
+
+  @override
+  State<MyBookingsScreen> createState() => _MyBookingsScreenState();
+}
+
+class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  List<Booking> _bookings = <Booking>[];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final List<Booking> list = await widget.repo.myBookings();
+      if (mounted) {
+        setState(() {
+          _bookings = list;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        toast(context, T('مش قادر أجيب الحجوزات: $e', 'Could not load bookings: $e'));
+      }
+    }
+  }
+
+  Future<void> _cancel(Booking b) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('إلغاء الحجز؟', 'Cancel this booking?')),
+        content: Text(T(
+            'لو الإلغاء قبل الرحلة بأقل من ساعة، درجة الالتزام بتنزل ٨ درجات.',
+            'Cancelling less than an hour before departure lowers your commitment score by 8.')),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(T('رجوع', 'Back'))),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(T('إلغاء', 'Cancel booking'))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final CancelOutcome out = await widget.repo.cancel(b.id);
+      if (!mounted) return;
+      String msg = T('اتلغى الحجز', 'Booking cancelled');
+      if (out.promoted) {
+        msg = T('الكرسي اتحول لأول واحد في قائمة الانتظار',
+            'The seat went to the first rider on the waitlist');
+      }
+      toast(context, msg);
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, T('فشل الإلغاء: $e', 'Cancel failed: $e'));
+    }
+  }
+
+  Future<void> _rate(Booking b) async {
+    int stars = 5;
+    final TextEditingController comment = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => StatefulBuilder(
+        builder: (BuildContext context, void Function(void Function()) setD) => AlertDialog(
+          title: Text(T('قيّمي السواق', 'Rate the driver')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Stars(
+                value: stars.toDouble(),
+                size: 32,
+                onTap: (int v) => setD(() => stars = v),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: comment,
+                decoration: InputDecoration(
+                  hintText: T('تعليق (اختياري)', 'Comment (optional)'),
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(T('إلغاء', 'Cancel'))),
+            FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(T('إرسال', 'Send'))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await widget.repo.rate(b.rideId, stars, comment.text.trim().isEmpty ? null : comment.text.trim());
+      if (!mounted) return;
+      toast(context, T('شكراً على تقييمك', 'Thanks for rating'));
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, T('فشل التقييم: $e', 'Rating failed: $e'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: C.cyan,
+      child: _loading
+          ? const Center(child: CircularProgressIndicator(color: C.cyan))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: <Widget>[
+                const SizedBox(height: 4),
+                Text(T('حجوزاتي', 'My bookings'),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                if (_bookings.isEmpty)
+                  EmptyState(
+                    icon: Icons.event_seat_outlined,
+                    title: T('مفيش حجوزات لسه', 'No bookings yet'),
+                    subtitle: T('احجزي كرسي من الرئيسية وهيظهر هنا',
+                        'Book a seat from Home and it will show up here'),
+                  )
+                else
+                  ..._bookings.map((Booking b) {
+                    final Ride? ride = b.ride;
+                    final bool canRate = !b.rated &&
+                        b.status != 'waitlisted' &&
+                        b.status != 'cancelled' &&
+                        (ride == null || ride.status == 'arrived' || ride.departAt.isBefore(DateTime.now()));
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: SsCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    ride == null
+                                        ? b.rideId
+                                        : '${ride.fromLabel} ← ${ride.toLabel}',
+                                    style: const TextStyle(
+                                        fontSize: 14.5, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                                Pill(
+                                  text: b.statusLabel,
+                                  color: b.status == 'confirmed'
+                                      ? C.green
+                                      : b.status == 'waitlisted'
+                                          ? C.amber
+                                          : b.status == 'no_show'
+                                              ? C.red
+                                              : C.muted,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            if (ride != null)
+                              Text(
+                                '${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}',
+                                style: const TextStyle(fontSize: 12, color: C.muted),
+                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: <Widget>[
+                                if (b.seatNo != null)
+                                  Pill(
+                                    text: T('كرسي ${b.seatNo}', 'Seat ${b.seatNo}'),
+                                    color: C.navy,
+                                    icon: Icons.event_seat_outlined,
+                                    small: true,
+                                  ),
+                                const Spacer(),
+                                if (b.isActive)
+                                  TextButton(
+                                    onPressed: () => _cancel(b),
+                                    child: Text(T('إلغاء', 'Cancel')),
+                                  ),
+                                if (canRate)
+                                  TextButton(
+                                    onPressed: () => _rate(b),
+                                    child: Text(T('قيّمي', 'Rate')),
+                                  ),
+                                if (ride != null)
+                                  TextButton(
+                                    onPressed: () async {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => RideDetailScreen(
+                                              repo: widget.repo, ride: ride),
+                                        ),
+                                      );
+                                      _load();
+                                    },
+                                    child: Text(T('الرحلة', 'Ride')),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+    );
+  }
+}

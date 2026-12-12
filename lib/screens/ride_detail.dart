@@ -1,0 +1,334 @@
+import 'package:flutter/material.dart';
+
+import '../i18n.dart';
+import '../models.dart';
+import '../repo.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+class RideDetailScreen extends StatefulWidget {
+  const RideDetailScreen({super.key, required this.repo, required this.ride});
+
+  final SeatRepo repo;
+  final Ride ride;
+
+  @override
+  State<RideDetailScreen> createState() => _RideDetailScreenState();
+}
+
+class _RideDetailScreenState extends State<RideDetailScreen> {
+  Booking? _booking;
+  WaitlistInfo _waitlist = WaitlistInfo(count: 0);
+  bool _busy = false;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final List<Booking> mine = await widget.repo.myBookings();
+      Booking? found;
+      for (final Booking b in mine) {
+        if (b.rideId == widget.ride.id && b.isActive) found = b;
+      }
+      final WaitlistInfo info = await widget.repo.waitlistInfo(widget.ride.id);
+      if (mounted) {
+        setState(() {
+          _booking = found;
+          _waitlist = info;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        toast(context, T('مشكلة في التحميل: $e', 'Load error: $e'));
+      }
+    }
+  }
+
+  Future<void> _book() async {
+    setState(() => _busy = true);
+    try {
+      final BookResult res = await widget.repo.book(widget.ride.id);
+      if (!mounted) return;
+      toast(
+        context,
+        res.status == 'confirmed'
+            ? T('تم الحجز، كرسي رقم ${res.seatNo ?? ''}', 'Booked, seat ${res.seatNo ?? ''}')
+            : T('الرحلة ممتلئة، انتي في قائمة الانتظار',
+                'Ride is full, you are on the waitlist'),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, T('مش قادر أحجز: $e', 'Booking failed: $e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cancel() async {
+    final Booking? b = _booking;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      final CancelOutcome out = await widget.repo.cancel(b.id);
+      if (!mounted) return;
+      String msg = T('تم إلغاء الحجز', 'Booking cancelled');
+      if (out.promoted) {
+        msg = T('اتلغى الحجز، والكرسي اتحول لأول واحد في قائمة الانتظار',
+            'Cancelled. The seat went to the first rider on the waitlist');
+      }
+      if (out.late) {
+        msg = '$msg · ${T('نزلت درجة التزام', 'commitment score went down')}';
+      }
+      toast(context, msg);
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, T('مش قادر ألغي: $e', 'Cancel failed: $e'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Ride ride = widget.ride;
+    final double? km = ride.distanceFrom(widget.repo.profile);
+    return Scaffold(
+      appBar: AppBar(title: Text(T('تفاصيل الرحلة', 'Ride details'))),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: C.cyan))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: <Widget>[
+                SsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Pill(
+                            text: ride.kindLabel,
+                            color: C.navy,
+                            icon: Icons.directions_bus_filled_rounded,
+                          ),
+                          const SizedBox(width: 8),
+                          if (ride.status != 'scheduled')
+                            Pill(
+                              text: ride.status == 'boarding'
+                                  ? T('بيصعد', 'Boarding')
+                                  : T('ماشي', 'On the way'),
+                              color: C.green,
+                            ),
+                          const Spacer(),
+                          Text(
+                            ride.price == 0 ? T('مجاناً', 'Free') : money(ride.price),
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w800, color: C.cyanDeep),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text('${ride.fromLabel} ← ${ride.toLabel}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${dateTimeLabel(ride.departAt)} · ${relativeMinutes(ride.departAt)}',
+                        style: const TextStyle(fontSize: 13, color: C.muted),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: StatTile(
+                              label: T('كراسي فاضية', 'Seats left'),
+                              value: '${ride.seatsLeft}',
+                              icon: Icons.event_seat_outlined,
+                              color: ride.seatsLeft == 0 ? C.red : C.cyan,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: StatTile(
+                              label: T('في الانتظار', 'Waiting'),
+                              value: '${_waitlist.count}',
+                              icon: Icons.hourglass_bottom,
+                              color: C.amber,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: StatTile(
+                              label: T('المسافة', 'Distance'),
+                              value: km == null ? '—' : km(km),
+                              icon: Icons.near_me_outlined,
+                              color: C.navy,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      SectionTitle(T('الكراسي', 'Seats')),
+                      SeatMap(
+                        total: ride.seatsTotal,
+                        taken: ride.seatsTaken,
+                        mySeat: _booking?.seatNo,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          _legend(C.line, T('محجوز', 'Booked')),
+                          const SizedBox(width: 14),
+                          _legend(Colors.white, T('فاضي', 'Free')),
+                          const SizedBox(width: 14),
+                          _legend(C.navy, T('كرسيّ', 'Yours')),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_waitlist.count > 0)
+                  SsCard(
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.groups_2_outlined, color: C.amber),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                T('${_waitlist.count} راكب مستنيين الكرسي ده',
+                                    '${_waitlist.count} riders are waiting for this trip'),
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700),
+                              ),
+                              if (_waitlist.myPosition != null) ...<Widget>[
+                                const SizedBox(height: 3),
+                                Text(
+                                  T('ترتيبك في القائمة: ${_waitlist.myPosition}',
+                                      'Your place in the queue: ${_waitlist.myPosition}'),
+                                  style: const TextStyle(fontSize: 12, color: C.amber),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                SsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      SectionTitle(T('الخط', 'Route')),
+                      RouteStrip(stops: ride.stops.isEmpty
+                          ? <String>[ride.fromLabel, ride.toLabel]
+                          : ride.stops),
+                      const Divider(height: 20),
+                      InfoRow(
+                        icon: Icons.confirmation_number_outlined,
+                        label: T('رقم اللوحة', 'Plate'),
+                        value: ride.plate.isEmpty ? '—' : ride.plate,
+                      ),
+                      InfoRow(
+                        icon: Icons.badge_outlined,
+                        label: T('السواق', 'Driver'),
+                        value: ride.driverName,
+                      ),
+                      InfoRow(
+                        icon: Icons.star_rounded,
+                        label: T('تقييم السواق', 'Driver rating'),
+                        value: ride.driverRatingCount == 0
+                            ? T('جديد', 'New')
+                            : '${ride.driverRating.toStringAsFixed(1)} (${ride.driverRatingCount})',
+                        valueColor: C.amber,
+                      ),
+                      InfoRow(
+                        icon: Icons.business_outlined,
+                        label: T('المشغل', 'Operator'),
+                        value: ride.operatorName.isEmpty ? '—' : ride.operatorName,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (_booking == null)
+                  FilledButton.icon(
+                    onPressed: _busy || !ride.isOpen ? null : _book,
+                    icon: Icon(ride.isFull
+                        ? Icons.hourglass_bottom
+                        : Icons.event_seat_outlined),
+                    label: Text(ride.isFull
+                        ? T('انضم لقائمة الانتظار', 'Join the waitlist')
+                        : T('احجز كرسي', 'Book a seat')),
+                  )
+                else
+                  Column(
+                    children: <Widget>[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: (_booking!.status == 'confirmed' ? C.green : C.amber)
+                              .withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          _booking!.status == 'confirmed'
+                              ? T('حجزك مؤكد · كرسي رقم ${_booking!.seatNo ?? ''}',
+                                  'Confirmed · seat ${_booking!.seatNo ?? ''}')
+                              : T('انتي في قائمة الانتظار · ترتيبك ${_waitlist.myPosition ?? ''}',
+                                  'You are on the waitlist · position ${_waitlist.myPosition ?? ''}'),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: _booking!.status == 'confirmed' ? C.green : C.amber,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _cancel,
+                        icon: const Icon(Icons.close),
+                        label: Text(T('إلغاء الحجز', 'Cancel booking')),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _legend(Color color, String label) {
+    return Row(
+      children: <Widget>[
+        Container(
+          width: 14,
+          height: 14,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: C.line),
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 11, color: C.muted)),
+      ],
+    );
+  }
+}

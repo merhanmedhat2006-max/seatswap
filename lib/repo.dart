@@ -1,0 +1,933 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'models.dart';
+
+/// Everything the UI needs, with two implementations: the live Supabase
+/// backend and a local demo backend.
+abstract class SeatRepo extends ChangeNotifier {
+  bool get isDemo;
+
+  Profile get profile;
+
+  Future<List<Ride>> rides();
+
+  Future<List<Booking>> myBookings();
+
+  Future<int> waitlistCount(String rideId);
+
+  Future<WaitlistInfo> waitlistInfo(String rideId);
+
+  Future<void> uploadLicence(Uint8List bytes, String extension);
+
+  Future<String?> signedLicenceUrl(String path);
+
+  Future<List<Profile>> allDrivers();
+
+  Future<void> setLicenceStatus(String driverId, String status);
+
+  Future<void> refreshProfile();
+
+  Future<BookResult> book(String rideId);
+
+  Future<CancelOutcome> cancel(String bookingId);
+
+  Future<void> rate(String rideId, int stars, String? comment);
+
+  Future<List<Ride>> driverRides();
+
+  Future<Ride> createRide({
+    required String kind,
+    required String from,
+    required String to,
+    required List<String> stops,
+    required DateTime departAt,
+    required double price,
+    required int seatsTotal,
+    required String plate,
+    required String operatorName,
+    double? lat,
+    double? lng,
+  });
+
+  Future<void> setRideStatus(String rideId, String status);
+
+  Future<List<Booking>> rideBookings(String rideId);
+
+  Future<void> markPickup(String bookingId);
+
+  Future<void> markNoShow(String bookingId);
+
+  Future<List<CampusTrip>> campusTrips();
+
+  Future<AttendanceOutcome> setAttendance(String tripId, bool going);
+
+  Future<void> signOut();
+}
+
+List<Map<String, dynamic>> rowsOf(dynamic data) {
+  if (data is List) {
+    return data
+        .whereType<Object>()
+        .map((Object e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+  return <Map<String, dynamic>>[];
+}
+
+Map<String, dynamic> mapOf(dynamic data) {
+  if (data is Map) return Map<String, dynamic>.from(data);
+  if (data is List && data.isNotEmpty && data.first is Map) {
+    return Map<String, dynamic>.from(data.first as Map);
+  }
+  return <String, dynamic>{};
+}
+
+// ---------------------------------------------------------------------------
+// Live backend
+// ---------------------------------------------------------------------------
+
+class SupabaseRepo extends SeatRepo {
+  SupabaseRepo(this.client, Profile me) : _me = me;
+
+  final SupabaseClient client;
+  Profile _me;
+
+  @override
+  bool get isDemo => false;
+
+  @override
+  Profile get profile => _me;
+
+  static const String rideSelect =
+      '*, driver:profiles(full_name, rating_sum, rating_count)';
+
+  Future<void> reloadProfile() async {
+    final Map<String, dynamic> row =
+        mapOf(await client.from('profiles').select().eq('id', _me.id).single());
+    if (row.isNotEmpty) {
+      _me = Profile.fromMap(row);
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, int>> _waitlistCounts() async {
+    final List<Map<String, dynamic>> stats = rowsOf(await client.from('ride_stats').select());
+    final Map<String, int> out = <String, int>{};
+    for (final Map<String, dynamic> row in stats) {
+      out[asStr(row['ride_id'])] = asInt(row['waitlisted_count']);
+    }
+    return out;
+  }
+
+  @override
+  Future<List<Ride>> rides() async {
+    final DateTime from = DateTime.now().subtract(const Duration(minutes: 45));
+    final List<Map<String, dynamic>> data = rowsOf(await client
+        .from('rides')
+        .select(rideSelect)
+        .gte('depart_at', from.toUtc().toIso8601String())
+        .order('depart_at', ascending: true));
+    final Map<String, int> counts = await _waitlistCounts();
+    return data
+        .map((Map<String, dynamic> m) => Ride.fromMap(<String, dynamic>{
+              ...m,
+              'waitlist_count': counts[asStr(m['id'])] ?? 0,
+            }))
+        .toList();
+  }
+
+  @override
+  Future<List<Booking>> myBookings() async {
+    final List<Map<String, dynamic>> data = rowsOf(await client
+        .from('bookings')
+        .select('*, ride:rides($rideSelect)')
+        .order('created_at', ascending: false));
+    return data.map(Booking.fromMap).toList();
+  }
+
+  @override
+  Future<int> waitlistCount(String rideId) async {
+    final Map<String, int> counts = await _waitlistCounts();
+    return counts[rideId] ?? 0;
+  }
+
+  @override
+  Future<WaitlistInfo> waitlistInfo(String rideId) async {
+    final Map<String, dynamic> res = mapOf(await client.rpc('waitlist_info',
+        params: <String, dynamic>{'p_ride_id': rideId}));
+    return WaitlistInfo(
+      count: asInt(res['count']),
+      myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
+    );
+  }
+
+  @override
+  Future<void> uploadLicence(Uint8List bytes, String extension) async {
+    final String path =
+        '${_me.id}/licence-${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await client.storage.from('licences').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: extension == 'png' ? 'image/png' : 'image/jpeg',
+            upsert: true,
+          ),
+        );
+    await client.from('profiles').update(<String, dynamic>{
+      'licence_path': path,
+      'licence_status': 'pending',
+      'licence_uploaded_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', _me.id);
+    await reloadProfile();
+  }
+
+  @override
+  Future<String?> signedLicenceUrl(String path) async {
+    if (path.isEmpty) return null;
+    try {
+      return await client.storage.from('licences').createSignedUrl(path, 3600);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Profile>> allDrivers() async {
+    final List<Map<String, dynamic>> data = rowsOf(
+        await client.from('profiles').select().eq('role', 'driver').order('created_at'));
+    return data.map(Profile.fromMap).toList();
+  }
+
+  @override
+  Future<void> setLicenceStatus(String driverId, String status) async {
+    await client.rpc('admin_set_licence_status',
+        params: <String, dynamic>{'p_driver_id': driverId, 'p_status': status});
+  }
+
+  @override
+  Future<void> refreshProfile() => reloadProfile();
+
+  @override
+  Future<BookResult> book(String rideId) async {
+    final Map<String, dynamic> res = mapOf(
+        await client.rpc('book_seat', params: <String, dynamic>{'p_ride_id': rideId}));
+    notifyListeners();
+    return BookResult(
+      status: asStr(res['status'], 'confirmed'),
+      seatNo: res['seat_no'] == null ? null : asInt(res['seat_no']),
+      waitlistedCount: asInt(res['waitlisted_count']),
+      myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
+    );
+  }
+
+  @override
+  Future<CancelOutcome> cancel(String bookingId) async {
+    final Map<String, dynamic> res = mapOf(await client
+        .rpc('cancel_booking', params: <String, dynamic>{'p_booking_id': bookingId}));
+    await reloadProfile();
+    return CancelOutcome(
+      seatFreed: res['seat_freed'] == true,
+      promoted: res['promoted'] == true,
+      late: res['late'] == true,
+      waitlistedCount: asInt(res['waitlisted_count']),
+    );
+  }
+
+  @override
+  Future<void> rate(String rideId, int stars, String? comment) async {
+    await client.rpc('rate_driver', params: <String, dynamic>{
+      'p_ride_id': rideId,
+      'p_stars': stars,
+      'p_comment': comment,
+    });
+  }
+
+  @override
+  Future<List<Ride>> driverRides() async {
+    final List<Map<String, dynamic>> data = rowsOf(await client
+        .from('rides')
+        .select(rideSelect)
+        .eq('driver_id', _me.id)
+        .order('depart_at', ascending: true));
+    final Map<String, int> counts = await _waitlistCounts();
+    return data
+        .map((Map<String, dynamic> m) => Ride.fromMap(<String, dynamic>{
+              ...m,
+              'waitlist_count': counts[asStr(m['id'])] ?? 0,
+            }))
+        .toList();
+  }
+
+  @override
+  Future<Ride> createRide({
+    required String kind,
+    required String from,
+    required String to,
+    required List<String> stops,
+    required DateTime departAt,
+    required double price,
+    required int seatsTotal,
+    required String plate,
+    required String operatorName,
+    double? lat,
+    double? lng,
+  }) async {
+    final Map<String, dynamic> row = mapOf(await client
+        .from('rides')
+        .insert(<String, dynamic>{
+          'driver_id': _me.id,
+          'kind': kind,
+          'operator_name': operatorName,
+          'from_label': from,
+          'to_label': to,
+          'stops': stops,
+          'depart_at': departAt.toUtc().toIso8601String(),
+          'price': price,
+          'seats_total': seatsTotal,
+          'seats_taken': 0,
+          'plate': plate,
+          'lat': lat,
+          'lng': lng,
+        })
+        .select(rideSelect)
+        .single());
+    return Ride.fromMap(row);
+  }
+
+  @override
+  Future<void> setRideStatus(String rideId, String status) async {
+    await client.rpc('driver_set_ride_status',
+        params: <String, dynamic>{'p_ride_id': rideId, 'p_status': status});
+  }
+
+  @override
+  Future<List<Booking>> rideBookings(String rideId) async {
+    final List<Map<String, dynamic>> data = rowsOf(await client
+        .from('bookings')
+        .select('*, rider:profiles(full_name)')
+        .eq('ride_id', rideId)
+        .order('created_at', ascending: true));
+    return data.map(Booking.fromMap).toList();
+  }
+
+  @override
+  Future<void> markPickup(String bookingId) async {
+    await client.rpc('driver_mark_pickup',
+        params: <String, dynamic>{'p_booking_id': bookingId});
+  }
+
+  @override
+  Future<void> markNoShow(String bookingId) async {
+    await client.rpc('driver_mark_no_show',
+        params: <String, dynamic>{'p_booking_id': bookingId});
+  }
+
+  @override
+  Future<List<CampusTrip>> campusTrips() async {
+    final DateTime start = DateTime.now().subtract(const Duration(hours: 2));
+    final List<Map<String, dynamic>> trips = rowsOf(await client
+        .from('campus_trips')
+        .select()
+        .gte('depart_at', start.toUtc().toIso8601String())
+        .order('depart_at', ascending: true));
+    final List<Map<String, dynamic>> stats =
+        rowsOf(await client.from('campus_trip_stats').select());
+    final List<Map<String, dynamic>> mine =
+        rowsOf(await client.from('attendance').select());
+    final Map<String, Map<String, dynamic>> statByTrip = <String, Map<String, dynamic>>{};
+    for (final Map<String, dynamic> s in stats) {
+      statByTrip[asStr(s['trip_id'])] = s;
+    }
+    final Map<String, String> mineByTrip = <String, String>{};
+    for (final Map<String, dynamic> m in mine) {
+      mineByTrip[asStr(m['trip_id'])] = asStr(m['state']);
+    }
+    return trips.map((Map<String, dynamic> t) {
+      final String id = asStr(t['id']);
+      final Map<String, dynamic> s = statByTrip[id] ?? <String, dynamic>{};
+      return CampusTrip.fromMap(<String, dynamic>{
+        ...t,
+        'going_count': asInt(s['going_count']),
+        'waitlisted_count': asInt(s['waitlisted_count']),
+        'my_state': mineByTrip[id] ?? 'none',
+      });
+    }).toList();
+  }
+
+  @override
+  Future<AttendanceOutcome> setAttendance(String tripId, bool going) async {
+    final Map<String, dynamic> res = mapOf(await client.rpc('set_attendance',
+        params: <String, dynamic>{'p_trip_id': tripId, 'p_going': going}));
+    await reloadProfile();
+    return AttendanceOutcome(
+      state: asStr(res['state'], going ? 'going' : 'not_going'),
+      promoted: res['promoted'] == true,
+      going: asInt(res['going']),
+      waitlisted: asInt(res['waitlisted']),
+      myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
+    );
+  }
+
+  @override
+  Future<void> signOut() async {
+    await client.auth.signOut();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Demo backend (local, no server, no login)
+// ---------------------------------------------------------------------------
+
+class DemoRepo extends SeatRepo {
+  DemoRepo() {
+    _seed();
+  }
+
+  String _role = 'rider';
+
+  Profile _rider = Profile(
+    id: 'demo-rider',
+    fullName: 'ميرهان مدحت',
+    role: 'rider',
+    phone: '+201227747802',
+    commitmentScore: 96,
+    lat: 30.1361,
+    lng: 31.6125,
+  );
+
+  Profile _driver = Profile(
+    id: 'demo-driver',
+    fullName: 'أحمد سيد',
+    role: 'driver',
+    phone: '+201000000000',
+    commitmentScore: 99,
+    ratingSum: 47,
+    ratingCount: 10,
+    lat: 30.1361,
+    lng: 31.6125,
+  );
+
+  final List<Ride> _rides = <Ride>[];
+  final List<Booking> _bookings = <Booking>[];
+  final List<CampusTrip> _trips = <CampusTrip>[];
+
+  @override
+  bool get isDemo => true;
+
+  @override
+  Profile get profile => _role == 'driver' ? _driver : _rider;
+
+  String get role => _role;
+
+  void setRole(String value) {
+    _role = value;
+    notifyListeners();
+  }
+
+  void _seed() {
+    final DateTime now = DateTime.now();
+    DateTime at(int h, int m) {
+      final DateTime t = DateTime(now.year, now.month, now.day, h, m);
+      return t.isBefore(now) ? t.add(const Duration(days: 1)) : t;
+    }
+
+    _rides.addAll(<Ride>[
+      Ride(
+        id: 'ride-1',
+        kind: 'microbus',
+        operatorName: 'مشروع الشروق ٧',
+        fromLabel: 'الشروق - الحي الأول',
+        toLabel: 'الرحاب - البوابة ٤',
+        stops: <String>['ميدان الشروق', 'الحي الأول', 'الرحاب البوابة ٤'],
+        departAt: at(now.hour, now.minute + 12),
+        price: 15,
+        seatsTotal: 14,
+        seatsTaken: 9,
+        driverId: 'demo-driver',
+        driverName: 'أحمد سيد',
+        status: 'scheduled',
+        plate: 'س ط ب ٣٤٧٢',
+        driverRating: 4.8,
+        driverRatingCount: 46,
+        lat: 30.1402,
+        lng: 31.6170,
+        waitlistCount: 0,
+      ),
+      Ride(
+        id: 'ride-2',
+        kind: 'bus',
+        operatorName: 'أتوبيس الشروق',
+        fromLabel: 'الشروق - الحي الثاني',
+        toLabel: 'مدينة نصر',
+        stops: <String>['الحي الثاني', 'الحي السابع', 'مدينة نصر - عباس العقاد'],
+        departAt: at(now.hour + 1, 5),
+        price: 20,
+        seatsTotal: 28,
+        seatsTaken: 14,
+        driverId: 'demo-driver',
+        driverName: 'أحمد سيد',
+        status: 'scheduled',
+        plate: 'س ط ب ٩٩١٥',
+        driverRating: 4.6,
+        driverRatingCount: 61,
+        lat: 30.1288,
+        lng: 31.6301,
+        waitlistCount: 2,
+      ),
+      Ride(
+        id: 'ride-3',
+        kind: 'campus',
+        operatorName: 'جامعة الابتكار',
+        fromLabel: 'الشروق - الحي الثالث',
+        toLabel: 'جامعة الابتكار',
+        stops: <String>['الحي الثالث', 'بوابة الجامعة'],
+        departAt: at(now.hour + 2, 0),
+        price: 0,
+        seatsTotal: 30,
+        seatsTaken: 27,
+        driverId: 'demo-driver',
+        driverName: 'أحمد سيد',
+        status: 'scheduled',
+        plate: 'أ ب ج ٤٥٦',
+        driverRating: 4.9,
+        driverRatingCount: 30,
+        lat: 30.1320,
+        lng: 31.6050,
+        waitlistCount: 1,
+      ),
+      Ride(
+        id: 'ride-4',
+        kind: 'microbus',
+        operatorName: 'مشروع العاشر',
+        fromLabel: 'العبور - الموقف',
+        toLabel: 'الشروق - الحي الأول',
+        stops: <String>['العبور', 'الحي الأول'],
+        departAt: at(now.hour + 3, 15),
+        price: 12,
+        seatsTotal: 14,
+        seatsTaken: 14,
+        driverId: 'demo-driver',
+        driverName: 'أحمد سيد',
+        status: 'scheduled',
+        plate: 'س ط ب ١٢٣٤',
+        driverRating: 4.2,
+        driverRatingCount: 18,
+        lat: 30.1876,
+        lng: 31.6280,
+        waitlistCount: 3,
+      ),
+    ]);
+
+    _bookings.add(Booking(
+      id: 'bk-1',
+      rideId: 'ride-2',
+      riderId: 'demo-rider',
+      riderName: 'ميرهان مدحت',
+      status: 'confirmed',
+      createdAt: now.subtract(const Duration(hours: 3)),
+      seatNo: 15,
+    ));
+
+    _trips.add(CampusTrip(
+      id: 'trip-1',
+      routeName: 'خط الشروق - جامعة الابتكار',
+      departAt: at(now.hour + 2, 30),
+      capacity: 30,
+      goingCount: 24,
+      waitlistCount: 3,
+      myState: 'none',
+    ));
+  }
+
+  Ride _rideById(String id) => _rides.firstWhere((Ride r) => r.id == id);
+
+  void _replaceRide(Ride ride) {
+    final int i = _rides.indexWhere((Ride r) => r.id == ride.id);
+    if (i >= 0) _rides[i] = ride;
+  }
+
+  @override
+  Future<List<Ride>> rides() async =>
+      _rides.where((Ride r) => r.isOpen).toList()
+        ..sort((Ride a, Ride b) => a.departAt.compareTo(b.departAt));
+
+  @override
+  Future<List<Booking>> myBookings() async {
+    return _bookings
+        .where((Booking b) => b.riderId == profile.id)
+        .map((Booking b) => Booking(
+              id: b.id,
+              rideId: b.rideId,
+              riderId: b.riderId,
+              status: b.status,
+              createdAt: b.createdAt,
+              seatNo: b.seatNo,
+              riderName: b.riderName,
+              rated: b.rated,
+              pickedUp: b.pickedUp,
+              ride: _rides.firstWhere((Ride r) => r.id == b.rideId),
+            ))
+        .toList()
+      ..sort((Booking a, Booking b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  @override
+  Future<int> waitlistCount(String rideId) async {
+    return _bookings
+        .where((Booking b) => b.rideId == rideId && b.status == 'waitlisted')
+        .length;
+  }
+
+  @override
+  Future<WaitlistInfo> waitlistInfo(String rideId) async {
+    final List<Booking> queue = _bookings
+        .where((Booking b) => b.rideId == rideId && b.status == 'waitlisted')
+        .toList()
+      ..sort((Booking a, Booking b) => a.createdAt.compareTo(b.createdAt));
+    final int index =
+        queue.indexWhere((Booking b) => b.riderId == profile.id);
+    return WaitlistInfo(count: queue.length, myPosition: index < 0 ? null : index + 1);
+  }
+
+  @override
+  Future<void> uploadLicence(Uint8List bytes, String extension) async {
+    _driver = Profile(
+      id: _driver.id,
+      fullName: _driver.fullName,
+      role: _driver.role,
+      phone: _driver.phone,
+      commitmentScore: _driver.commitmentScore,
+      ratingSum: _driver.ratingSum,
+      ratingCount: _driver.ratingCount,
+      lat: _driver.lat,
+      lng: _driver.lng,
+      licencePath: 'demo/licence.$extension',
+      licenceStatus: 'pending',
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<String?> signedLicenceUrl(String path) async => null;
+
+  @override
+  Future<List<Profile>> allDrivers() async => <Profile>[_driver];
+
+  @override
+  Future<void> setLicenceStatus(String driverId, String status) async {
+    _driver = Profile(
+      id: _driver.id,
+      fullName: _driver.fullName,
+      role: _driver.role,
+      phone: _driver.phone,
+      commitmentScore: _driver.commitmentScore,
+      ratingSum: _driver.ratingSum,
+      ratingCount: _driver.ratingCount,
+      lat: _driver.lat,
+      lng: _driver.lng,
+      licencePath: _driver.licencePath,
+      licenceStatus: status,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> refreshProfile() async {}
+
+  @override
+  Future<BookResult> book(String rideId) async {
+    final Ride ride = _rideById(rideId);
+    final Booking? existing = _bookings.cast<Booking?>().firstWhere(
+          (Booking? b) => b != null && b.rideId == rideId && b.riderId == profile.id && b.isActive,
+          orElse: () => null,
+        );
+    if (existing != null) {
+      return BookResult(status: existing.status, seatNo: existing.seatNo);
+    }
+    if (ride.isFull) {
+      _bookings.add(Booking(
+        id: 'bk-${DateTime.now().microsecondsSinceEpoch}',
+        rideId: rideId,
+        riderId: profile.id,
+        riderName: profile.fullName,
+        status: 'waitlisted',
+        createdAt: DateTime.now(),
+      ));
+      _replaceRide(ride.copyWith(waitlistCount: ride.waitlistCount + 1));
+      notifyListeners();
+      final List<Booking> queue = _bookings
+          .where((Booking b) => b.rideId == rideId && b.status == 'waitlisted')
+          .toList()
+        ..sort((Booking a, Booking b) => a.createdAt.compareTo(b.createdAt));
+      final int index = queue.indexWhere((Booking b) => b.riderId == profile.id);
+      return BookResult(
+        status: 'waitlisted',
+        waitlistedCount: queue.length,
+        myPosition: index < 0 ? null : index + 1,
+      );
+    }
+    final int seat = ride.seatsTaken + 1;
+    _bookings.add(Booking(
+      id: 'bk-${DateTime.now().microsecondsSinceEpoch}',
+      rideId: rideId,
+      riderId: profile.id,
+      riderName: profile.fullName,
+      status: 'confirmed',
+      createdAt: DateTime.now(),
+      seatNo: seat,
+    ));
+    _replaceRide(ride.copyWith(seatsTaken: seat));
+    notifyListeners();
+    return BookResult(status: 'confirmed', seatNo: seat);
+  }
+
+  @override
+  Future<CancelOutcome> cancel(String bookingId) async {
+    final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
+    if (i < 0) return CancelOutcome();
+    final Booking booking = _bookings[i];
+    final Ride ride = _rideById(booking.rideId);
+    final bool late = ride.departAt.difference(DateTime.now()) < const Duration(minutes: 60);
+    _bookings[i] = Booking(
+      id: booking.id,
+      rideId: booking.rideId,
+      riderId: booking.riderId,
+      status: 'cancelled',
+      createdAt: booking.createdAt,
+      seatNo: booking.seatNo,
+      riderName: booking.riderName,
+      rated: booking.rated,
+    );
+    String? promoted;
+    int taken = ride.seatsTaken;
+    if (booking.status == 'confirmed') {
+      taken = taken - 1;
+      final int waitIndex = _bookings.indexWhere(
+          (Booking b) => b.rideId == ride.id && b.status == 'waitlisted');
+      if (waitIndex >= 0) {
+        final Booking w = _bookings[waitIndex];
+        taken = taken + 1;
+        _bookings[waitIndex] = Booking(
+          id: w.id,
+          rideId: w.rideId,
+          riderId: w.riderId,
+          status: 'confirmed',
+          createdAt: w.createdAt,
+          seatNo: taken,
+          riderName: w.riderName,
+        );
+        promoted = w.riderName;
+      }
+    }
+    _replaceRide(ride.copyWith(seatsTaken: taken));
+    if (late) {
+      _rider = Profile(
+        id: _rider.id,
+        fullName: _rider.fullName,
+        role: _rider.role,
+        phone: _rider.phone,
+        commitmentScore: (_rider.commitmentScore - 8).clamp(0, 100),
+        ratingSum: _rider.ratingSum,
+        ratingCount: _rider.ratingCount,
+        lat: _rider.lat,
+        lng: _rider.lng,
+      );
+    }
+    notifyListeners();
+    return CancelOutcome(
+      seatFreed: booking.status == 'confirmed',
+      promoted: promoted != null,
+      late: late,
+      waitlistedCount: _bookings
+          .where((Booking b) => b.rideId == ride.id && b.status == 'waitlisted')
+          .length,
+    );
+  }
+
+  @override
+  Future<void> rate(String rideId, int stars, String? comment) async {
+    final int i = _bookings.indexWhere((Booking b) => b.rideId == rideId && b.riderId == profile.id);
+    if (i >= 0) {
+      final Booking b = _bookings[i];
+      _bookings[i] = Booking(
+        id: b.id,
+        rideId: b.rideId,
+        riderId: b.riderId,
+        status: b.status,
+        createdAt: b.createdAt,
+        seatNo: b.seatNo,
+        riderName: b.riderName,
+        rated: true,
+      );
+    }
+    _driver = Profile(
+      id: _driver.id,
+      fullName: _driver.fullName,
+      role: _driver.role,
+      phone: _driver.phone,
+      commitmentScore: _driver.commitmentScore,
+      ratingSum: _driver.ratingSum + stars,
+      ratingCount: _driver.ratingCount + 1,
+      lat: _driver.lat,
+      lng: _driver.lng,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<List<Ride>> driverRides() async => _rides
+      .where((Ride r) => r.driverId == profile.id)
+      .toList()
+    ..sort((Ride a, Ride b) => a.departAt.compareTo(b.departAt));
+
+  @override
+  Future<Ride> createRide({
+    required String kind,
+    required String from,
+    required String to,
+    required List<String> stops,
+    required DateTime departAt,
+    required double price,
+    required int seatsTotal,
+    required String plate,
+    required String operatorName,
+    double? lat,
+    double? lng,
+  }) async {
+    final Ride ride = Ride(
+      id: 'ride-${DateTime.now().microsecondsSinceEpoch}',
+      kind: kind,
+      operatorName: operatorName,
+      fromLabel: from,
+      toLabel: to,
+      stops: stops,
+      departAt: departAt,
+      price: price,
+      seatsTotal: seatsTotal,
+      seatsTaken: 0,
+      driverId: profile.id,
+      driverName: profile.fullName,
+      status: 'scheduled',
+      plate: plate,
+      driverRating: profile.rating,
+      driverRatingCount: profile.ratingCount,
+      lat: lat,
+      lng: lng,
+    );
+    _rides.add(ride);
+    notifyListeners();
+    return ride;
+  }
+
+  @override
+  Future<void> setRideStatus(String rideId, String status) async {
+    _replaceRide(_rideById(rideId).copyWith(status: status));
+    notifyListeners();
+  }
+
+  @override
+  Future<List<Booking>> rideBookings(String rideId) async {
+    return _bookings.where((Booking b) => b.rideId == rideId).toList();
+  }
+
+  @override
+  Future<void> markPickup(String bookingId) async {
+    final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
+    if (i < 0) return;
+    final Booking b = _bookings[i];
+    _bookings[i] = Booking(
+      id: b.id,
+      rideId: b.rideId,
+      riderId: b.riderId,
+      status: b.status,
+      createdAt: b.createdAt,
+      seatNo: b.seatNo,
+      riderName: b.riderName,
+      rated: b.rated,
+      pickedUp: true,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> markNoShow(String bookingId) async {
+    final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
+    if (i < 0) return;
+    final Booking b = _bookings[i];
+    _bookings[i] = Booking(
+      id: b.id,
+      rideId: b.rideId,
+      riderId: b.riderId,
+      status: 'no_show',
+      createdAt: b.createdAt,
+      seatNo: b.seatNo,
+      riderName: b.riderName,
+      rated: b.rated,
+    );
+    notifyListeners();
+  }
+
+  @override
+  Future<List<CampusTrip>> campusTrips() async => List<CampusTrip>.from(_trips);
+
+  @override
+  Future<AttendanceOutcome> setAttendance(String tripId, bool going) async {
+    final int i = _trips.indexWhere((CampusTrip t) => t.id == tripId);
+    if (i < 0) return AttendanceOutcome(state: 'none');
+    final CampusTrip trip = _trips[i];
+    String state;
+    int going_ = trip.goingCount;
+    int waiting = trip.waitlistCount;
+    String? promoted;
+    if (going) {
+      if (trip.goingCount < trip.capacity) {
+        state = 'going';
+        if (trip.myState != 'going') going_ = going_ + 1;
+      } else {
+        state = 'waitlisted';
+        if (trip.myState != 'waitlisted') waiting = waiting + 1;
+      }
+    } else {
+      state = 'not_going';
+      if (trip.myState == 'going') {
+        going_ = going_ - 1;
+        if (waiting > 0) {
+          going_ = going_ + 1;
+          waiting = waiting - 1;
+          promoted = 'سلمى عبد الله';
+        }
+      } else if (trip.myState == 'waitlisted') {
+        waiting = waiting - 1;
+      }
+    }
+    _trips[i] = CampusTrip(
+      id: trip.id,
+      routeName: trip.routeName,
+      departAt: trip.departAt,
+      capacity: trip.capacity,
+      goingCount: going_,
+      waitlistCount: waiting,
+      myState: state,
+    );
+    notifyListeners();
+    final int myIndex = _trips
+        .firstWhere((CampusTrip t) => t.id == tripId)
+        .myState ==
+        'waitlisted'
+        ? 1
+        : 0;
+    return AttendanceOutcome(
+      state: state,
+      promoted: promoted != null,
+      going: going_,
+      waitlisted: waiting,
+      myPosition: myIndex == 0 ? null : myIndex,
+    );
+  }
+
+  @override
+  Future<void> signOut() async {}
+}

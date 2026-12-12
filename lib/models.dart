@@ -1,0 +1,359 @@
+import 'dart:math' as math;
+
+double asDouble(dynamic v, [double fallback = 0]) {
+  if (v == null) return fallback;
+  if (v is num) return v.toDouble();
+  return double.tryParse('$v') ?? fallback;
+}
+
+int asInt(dynamic v, [int fallback = 0]) {
+  if (v == null) return fallback;
+  if (v is num) return v.toInt();
+  return int.tryParse('$v') ?? fallback;
+}
+
+String asStr(dynamic v, [String fallback = '']) {
+  if (v == null) return fallback;
+  return '$v';
+}
+
+DateTime asDate(dynamic v, DateTime fallback) {
+  if (v == null) return fallback;
+  return DateTime.tryParse('$v')?.toLocal() ?? fallback;
+}
+
+List<String> asStops(dynamic v) {
+  if (v is List) return v.map((dynamic e) => '$e').toList();
+  return <String>[];
+}
+
+Map<String, dynamic> asMap(dynamic v) {
+  if (v is Map) return Map<String, dynamic>.from(v);
+  return <String, dynamic>{};
+}
+
+double haversineKm(double lat1, double lon1, double lat2, double lon2) {
+  const double r = 6371;
+  final double dLat = (lat2 - lat1) * math.pi / 180;
+  final double dLon = (lon2 - lon1) * math.pi / 180;
+  final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * math.pi / 180) *
+          math.cos(lat2 * math.pi / 180) *
+          math.sin(dLon / 2) *
+          math.sin(dLon / 2);
+  return 2 * r * math.asin(math.min(1, math.sqrt(a)));
+}
+
+class Profile {
+  Profile({
+    required this.id,
+    required this.fullName,
+    required this.role,
+    this.phone = '',
+    this.commitmentScore = 100,
+    this.ratingSum = 0,
+    this.ratingCount = 0,
+    this.lat,
+    this.lng,
+    this.licencePath = '',
+    this.licenceStatus = '',
+  });
+
+  final String id;
+  final String fullName;
+  final String role; // rider | driver | admin
+  final String phone;
+  final String licencePath;
+  final String licenceStatus; // '' | pending | approved | rejected
+  final int commitmentScore;
+  final int ratingSum;
+  final int ratingCount;
+  final double? lat;
+  final double? lng;
+
+  bool get isDriver => role == 'driver';
+
+  bool get isAdmin => role == 'admin';
+
+  double get rating => ratingCount == 0 ? 0 : ratingSum / ratingCount;
+
+  String get initials {
+    final String name = fullName.trim();
+    if (name.isEmpty) return 'S';
+    final List<String> parts = name.split(RegExp(r'\s+'));
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  factory Profile.fromMap(Map<String, dynamic> m) {
+    return Profile(
+      id: asStr(m['id']),
+      fullName: asStr(m['full_name'], 'SeatSwap'),
+      role: asStr(m['role'], 'rider'),
+      phone: asStr(m['phone']),
+      commitmentScore: asInt(m['commitment_score'], 100),
+      ratingSum: asInt(m['rating_sum']),
+      ratingCount: asInt(m['rating_count']),
+      lat: m['lat'] == null ? null : asDouble(m['lat']),
+      lng: m['lng'] == null ? null : asDouble(m['lng']),
+      licencePath: asStr(m['licence_path']),
+      licenceStatus: asStr(m['licence_status']),
+    );
+  }
+}
+
+class Ride {
+  Ride({
+    required this.id,
+    required this.kind,
+    required this.fromLabel,
+    required this.toLabel,
+    required this.departAt,
+    required this.price,
+    required this.seatsTotal,
+    required this.seatsTaken,
+    required this.driverId,
+    required this.driverName,
+    required this.status,
+    this.stops = const <String>[],
+    this.plate = '',
+    this.operatorName = '',
+    this.driverRating = 0,
+    this.driverRatingCount = 0,
+    this.lat,
+    this.lng,
+    this.waitlistCount = 0,
+  });
+
+  final String id;
+  final String kind; // microbus | bus | campus
+  final String fromLabel;
+  final String toLabel;
+  final DateTime departAt;
+  final double price;
+  final int seatsTotal;
+  final int seatsTaken;
+  final String driverId;
+  final String driverName;
+  final String status;
+  final List<String> stops;
+  final String plate;
+  final String operatorName;
+  final double driverRating;
+  final int driverRatingCount;
+  final double? lat;
+  final double? lng;
+  final int waitlistCount;
+
+  int get seatsLeft => math.max(0, seatsTotal - seatsTaken);
+
+  bool get isFull => seatsLeft <= 0;
+
+  bool get isOpen => status == 'scheduled' || status == 'boarding';
+
+  String get kindLabel => kind == 'microbus'
+      ? 'ميكروباص'
+      : kind == 'bus'
+          ? 'أتوبيس'
+          : 'باص الجامعة';
+
+  double? distanceFrom(Profile? me) {
+    if (lat == null || lng == null || me == null || me.lat == null || me.lng == null) {
+      return null;
+    }
+    return haversineKm(me.lat!, me.lng!, lat!, lng!);
+  }
+
+  Ride copyWith({int? seatsTaken, int? waitlistCount, String? status}) {
+    return Ride(
+      id: id,
+      kind: kind,
+      fromLabel: fromLabel,
+      toLabel: toLabel,
+      departAt: departAt,
+      price: price,
+      seatsTotal: seatsTotal,
+      seatsTaken: seatsTaken ?? this.seatsTaken,
+      driverId: driverId,
+      driverName: driverName,
+      status: status ?? this.status,
+      stops: stops,
+      plate: plate,
+      operatorName: operatorName,
+      driverRating: driverRating,
+      driverRatingCount: driverRatingCount,
+      lat: lat,
+      lng: lng,
+      waitlistCount: waitlistCount ?? this.waitlistCount,
+    );
+  }
+
+  factory Ride.fromMap(Map<String, dynamic> m) {
+    final Map<String, dynamic> driver = asMap(m['driver']);
+    final int ratingCount = asInt(driver['rating_count']);
+    return Ride(
+      id: asStr(m['id']),
+      kind: asStr(m['kind'], 'microbus'),
+      fromLabel: asStr(m['from_label']),
+      toLabel: asStr(m['to_label']),
+      departAt: asDate(m['depart_at'], DateTime.now().add(const Duration(hours: 1))),
+      price: asDouble(m['price']),
+      seatsTotal: asInt(m['seats_total'], 14),
+      seatsTaken: asInt(m['seats_taken']),
+      driverId: asStr(m['driver_id']),
+      driverName: asStr(driver['full_name'], asStr(m['driver_name'], 'Driver')),
+      status: asStr(m['status'], 'scheduled'),
+      stops: asStops(m['stops']),
+      plate: asStr(m['plate']),
+      operatorName: asStr(m['operator_name']),
+      driverRating: ratingCount == 0 ? 0 : asInt(driver['rating_sum']) / ratingCount,
+      driverRatingCount: ratingCount,
+      lat: m['lat'] == null ? null : asDouble(m['lat']),
+      lng: m['lng'] == null ? null : asDouble(m['lng']),
+      waitlistCount: asInt(m['waitlist_count']),
+    );
+  }
+}
+
+class Booking {
+  Booking({
+    required this.id,
+    required this.rideId,
+    required this.riderId,
+    required this.status,
+    required this.createdAt,
+    this.seatNo,
+    this.riderName = '',
+    this.rated = false,
+    this.pickedUp = false,
+    this.ride,
+  });
+
+  final String id;
+  final String rideId;
+  final String riderId;
+  final String status; // confirmed | waitlisted | cancelled | no_show | completed
+  final DateTime createdAt;
+  final int? seatNo;
+  final String riderName;
+  final bool rated;
+  final bool pickedUp;
+  final Ride? ride;
+
+  bool get isActive => status == 'confirmed' || status == 'waitlisted';
+
+  String get statusLabel {
+    switch (status) {
+      case 'confirmed':
+        return 'مؤكد';
+      case 'waitlisted':
+        return 'قائمة الانتظار';
+      case 'cancelled':
+        return 'ملغي';
+      case 'no_show':
+        return 'عدم حضور';
+      case 'completed':
+        return 'خلصت';
+      default:
+        return status;
+    }
+  }
+
+  factory Booking.fromMap(Map<String, dynamic> m) {
+    final Map<String, dynamic> rider = asMap(m['rider']);
+    final dynamic rideRaw = m['ride'];
+    return Booking(
+      id: asStr(m['id']),
+      rideId: asStr(m['ride_id']),
+      riderId: asStr(m['rider_id']),
+      status: asStr(m['status'], 'confirmed'),
+      createdAt: asDate(m['created_at'], DateTime.now()),
+      seatNo: m['seat_no'] == null ? null : asInt(m['seat_no']),
+      riderName: asStr(rider['full_name'], asStr(m['rider_name'])),
+      rated: m['rated'] == true,
+      pickedUp: m['picked_up'] == true,
+      ride: rideRaw is Map ? Ride.fromMap(asMap(rideRaw)) : null,
+    );
+  }
+}
+
+class CampusTrip {
+  CampusTrip({
+    required this.id,
+    required this.routeName,
+    required this.departAt,
+    required this.capacity,
+    this.goingCount = 0,
+    this.waitlistCount = 0,
+    this.myState = 'none',
+  });
+
+  final String id;
+  final String routeName;
+  final DateTime departAt;
+  final int capacity;
+  final int goingCount;
+  final int waitlistCount;
+  final String myState; // none | going | not_going | waitlisted
+
+  int get seatsLeft => math.max(0, capacity - goingCount);
+
+  factory CampusTrip.fromMap(Map<String, dynamic> m) {
+    return CampusTrip(
+      id: asStr(m['id']),
+      routeName: asStr(m['route_name']),
+      departAt: asDate(m['depart_at'], DateTime.now()),
+      capacity: asInt(m['capacity'], 40),
+      goingCount: asInt(m['going_count']),
+      waitlistCount: asInt(m['waitlisted_count']),
+      myState: asStr(m['my_state'], 'none'),
+    );
+  }
+}
+
+class WaitlistInfo {
+  WaitlistInfo({required this.count, this.myPosition});
+  final int count;
+  final int? myPosition;
+}
+
+class BookResult {
+  BookResult({
+    required this.status,
+    this.seatNo,
+    this.waitlistedCount = 0,
+    this.myPosition,
+  });
+  final String status;
+  final int? seatNo;
+  final int waitlistedCount;
+  final int? myPosition;
+}
+
+class CancelOutcome {
+  CancelOutcome({
+    this.seatFreed = false,
+    this.promoted = false,
+    this.late = false,
+    this.waitlistedCount = 0,
+  });
+  final bool seatFreed;
+  final bool promoted;
+  final bool late;
+  final int waitlistedCount;
+}
+
+class AttendanceOutcome {
+  AttendanceOutcome({
+    required this.state,
+    this.promoted = false,
+    this.going = 0,
+    this.waitlisted = 0,
+    this.myPosition,
+  });
+  final String state;
+  final bool promoted;
+  final int going;
+  final int waitlisted;
+  final int? myPosition;
+}
