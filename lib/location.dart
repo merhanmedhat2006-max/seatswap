@@ -39,7 +39,9 @@ class LocationService extends ChangeNotifier {
     deniedForever = false;
     notifyListeners();
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
+      // The browser has no separate location-service switch to check, and no
+      // app settings sheet to open: it asks the user directly.
+      if (!kIsWeb && !await Geolocator.isLocationServiceEnabled()) {
         permissionDenied = true;
         return;
       }
@@ -79,7 +81,14 @@ class LocationService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> openSettings() => Geolocator.openAppSettings();
+  Future<void> openSettings() async {
+    if (kIsWeb) return;
+    try {
+      await Geolocator.openAppSettings();
+    } catch (_) {
+      // no settings sheet on this platform
+    }
+  }
 
   Future<String?> describe(double la, double ln) async {
     try {

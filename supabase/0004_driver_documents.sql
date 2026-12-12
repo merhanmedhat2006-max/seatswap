@@ -87,11 +87,26 @@ create policy identity_delete on storage.objects
     and (storage.foldername(name))[1] = auth.uid()::text
   );
 
--- vehicle: any signed-in user reads, the driver writes his own folder.
+-- vehicle: the driver reads his own photo, and a rider reads it only while he
+-- holds a confirmed booking on one of that driver's rides. Nobody else can
+-- browse car photos.
 drop policy if exists vehicle_read on storage.objects;
 create policy vehicle_read on storage.objects
   for select to authenticated
-  using (bucket_id = 'vehicle');
+  using (
+    bucket_id = 'vehicle'
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or exists (
+        select 1
+          from public.bookings b
+          join public.rides r on r.id = b.ride_id
+         where r.driver_id::text = (storage.foldername(name))[1]
+           and b.rider_id = auth.uid()
+           and b.status in ('confirmed', 'completed')
+      )
+    )
+  );
 
 drop policy if exists vehicle_write on storage.objects;
 create policy vehicle_write on storage.objects
@@ -285,12 +300,26 @@ create policy driver_licences_update_own on public.driver_licences
 -- check cannot be skipped.
 drop policy if exists driver_licences_delete_own on public.driver_licences;
 
--- The car photo is not sensitive: any signed-in user may read a vehicle row.
--- The ID and licence rows keep the owner-or-admin policy from schema.sql.
+-- A vehicle row is readable by its driver, and by a rider with a confirmed
+-- booking on one of that driver's rides, which is what the app asks for to
+-- find the photo. The ID and licence rows keep the owner-only policy.
 drop policy if exists driver_licences_select_vehicle on public.driver_licences;
 create policy driver_licences_select_vehicle on public.driver_licences
   for select to authenticated
-  using (doc_type = 'vehicle');
+  using (
+    doc_type = 'vehicle'
+    and (
+      driver_id = auth.uid()
+      or exists (
+        select 1
+          from public.bookings b
+          join public.rides r on r.id = b.ride_id
+         where r.driver_id = driver_licences.driver_id
+           and b.rider_id = auth.uid()
+           and b.status in ('confirmed', 'completed')
+      )
+    )
+  );
 
 -- ------------------------------------------- badge: documents uploaded ------
 -- The public badge means "national ID and licence uploaded", not "identity
