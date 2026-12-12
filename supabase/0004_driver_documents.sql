@@ -49,13 +49,14 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- identity: the driver and an admin read, the driver writes his own folder.
+-- identity: the driver is the only account that reads his own ID and licence
+-- files. An admin sees the document status, never the image.
 drop policy if exists identity_read on storage.objects;
 create policy identity_read on storage.objects
   for select to authenticated
   using (
     bucket_id = 'identity'
-    and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin())
+    and (storage.foldername(name))[1] = auth.uid()::text
   );
 
 drop policy if exists identity_write on storage.objects;

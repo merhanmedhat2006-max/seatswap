@@ -83,8 +83,11 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _viewDocument(Profile driver, String docType) async {
     final String path = _docPath(driver, docType);
     final String bucket = docType == 'vehicle' ? 'vehicle' : 'identity';
-    final String? url =
-        await widget.repo.signedLicenceUrl(path, bucket: bucket);
+    // The identity bucket is readable by the driver alone: an admin sees the
+    // status of the ID and the licence, and can only open the car photo.
+    final String? url = docType == 'vehicle'
+        ? await widget.repo.signedLicenceUrl(path, bucket: bucket)
+        : null;
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -94,6 +97,10 @@ class _AdminScreenState extends State<AdminScreen> {
           width: 300,
           child: path.isEmpty
               ? Text(T('المستند مش مرفوع', 'This document is not uploaded'))
+              : docType != 'vehicle'
+                  ? Text(T(
+                          'الملف نفسه متاح للسواق بس. الحالة: ${_docStatus(driver, docType)}',
+                          'The file itself is visible to the driver only. Status: ${_docStatus(driver, docType)}'))
               : url == null
                   ? Text(T('مش قادر أفتح الملف', 'Could not open the file'))
                   : Image.network(
