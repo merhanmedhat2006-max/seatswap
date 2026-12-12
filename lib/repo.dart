@@ -781,9 +781,36 @@ class DemoRepo extends SeatRepo {
 
   @override
   Stream<List<Ride>> rideStatus(List<String> rideIds) {
-    // The demo has no server to push from, so it answers once with what it has.
-    return Stream<List<Ride>>.value(
-        _rides.where((Ride r) => rideIds.contains(r.id)).toList());
+    // The demo has no server to push from, so it starts with what it has and
+    // then moves the arrived ride on, the way a driver's taps would. That makes
+    // the notification path visible instead of only described.
+    List<Ride> snapshot() =>
+        _rides.where((Ride r) => rideIds.contains(r.id)).toList();
+    Timer? setOff;
+    Timer? arrive;
+    late StreamController<List<Ride>> ctrl;
+    ctrl = StreamController<List<Ride>>(
+      onListen: () {
+        ctrl.add(snapshot());
+        setOff = Timer(const Duration(seconds: 7), () {
+          if (_rides.any((Ride r) => r.id == 'ride-5')) {
+            _replaceRide(_rideById('ride-5').copyWith(status: 'departed'));
+          }
+          ctrl.add(snapshot());
+        });
+        arrive = Timer(const Duration(seconds: 16), () {
+          if (_rides.any((Ride r) => r.id == 'ride-5')) {
+            _replaceRide(_rideById('ride-5').copyWith(status: 'arrived'));
+          }
+          ctrl.add(snapshot());
+        });
+      },
+      onCancel: () {
+        setOff?.cancel();
+        arrive?.cancel();
+      },
+    );
+    return ctrl.stream;
   }
   final List<Booking> _bookings = <Booking>[];
   final List<CampusTrip> _trips = <CampusTrip>[];
