@@ -893,7 +893,40 @@ class DemoRepo extends SeatRepo {
         lng: 31.6280,
         waitlistCount: 3,
       ),
+      // A ride that has already arrived, so the boarding step (the rider reads
+      // their code out to the driver) can be seen in the demo.
+      Ride(
+        id: 'ride-5',
+        kind: 'microbus',
+        operatorName: 'مشروع الشروق ٧',
+        fromLabel: 'الشروق - الحي الأول',
+        toLabel: 'الرحاب - البوابة ٤',
+        stops: <String>['ميدان الشروق', 'الحي الأول'],
+        departAt: now.subtract(const Duration(minutes: 8)),
+        price: 15,
+        seatsTotal: 14,
+        seatsTaken: 11,
+        driverId: 'demo-driver',
+        driverName: 'أحمد سيد',
+        status: 'arrived',
+        plate: 'س ط ب ٣٤٧٢',
+        driverRating: 4.8,
+        driverRatingCount: 46,
+        lat: 30.1398,
+        lng: 31.6162,
+        waitlistCount: 0,
+      ),
     ]);
+
+    _bookings.add(Booking(
+      id: 'bk-2',
+      rideId: 'ride-5',
+      riderId: 'demo-rider',
+      riderName: 'ميرهان مدحت',
+      status: 'confirmed',
+      createdAt: now.subtract(const Duration(hours: 2)),
+      seatNo: 6,
+    ));
 
     _bookings.add(Booking(
       id: 'bk-1',
