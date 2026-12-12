@@ -251,7 +251,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
         const SizedBox(height: 12),
         SsCard(
-          child: Column(
+          // Material here so ListTile ink and background paint on top of the
+          // card decoration instead of being hidden by it.
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
             children: <Widget>[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -283,6 +287,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ],
+            ),
           ),
         ),
         const SizedBox(height: 16),

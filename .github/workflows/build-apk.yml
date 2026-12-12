@@ -41,6 +41,9 @@ jobs:
       - name: Analyze (informational)
         run: flutter analyze || true
 
+      - name: Widget tests (boot, setup screen, demo mode, driver side)
+        run: flutter test
+
       - name: Build release APK
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
