@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../i18n.dart';
 import '../models.dart';
+import '../photos.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -14,11 +15,13 @@ class RideChatScreen extends StatefulWidget {
     required this.repo,
     required this.bookingId,
     required this.counterpartName,
+    this.counterpartAvatar = '',
   });
 
   final SeatRepo repo;
   final String bookingId;
   final String counterpartName;
+  final String counterpartAvatar;
 
   @override
   State<RideChatScreen> createState() => _RideChatScreenState();
@@ -72,6 +75,15 @@ class _RideChatScreenState extends State<RideChatScreen> {
     final String me = widget.repo.profile.id;
     return Scaffold(
       appBar: AppBar(
+        leading: Padding(
+          padding: const EdgeInsets.all(8),
+          child: AvatarPhoto(
+            repo: widget.repo,
+            path: widget.counterpartAvatar,
+            name: widget.counterpartName,
+            size: 34,
+          ),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[

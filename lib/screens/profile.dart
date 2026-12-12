@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../i18n.dart';
+import '../photos.dart';
 import '../location.dart';
 import '../models.dart';
 import '../repo.dart';
@@ -29,6 +30,30 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   int? _ridesDone;
+  bool _busyAvatar = false;
+
+  Future<void> _uploadAvatar() async {
+    setState(() => _busyAvatar = true);
+    try {
+      final XFile? picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 75,
+        maxWidth: 900,
+      );
+      if (picked == null) return;
+      final Uint8List bytes = await picked.readAsBytes();
+      final String name = picked.name.toLowerCase();
+      final String ext = name.endsWith('.png') ? 'png' : 'jpeg';
+      await widget.repo.uploadAvatar(bytes, ext);
+      if (!mounted) return;
+      toast(context, T('صورتك اتحدثت', 'Your photo was updated'));
+    } catch (e) {
+      if (mounted) toast(context, T('فشل رفع الصورة: $e', 'Photo upload failed: $e'));
+    } finally {
+      if (mounted) setState(() => _busyAvatar = false);
+    }
+  }
+
 
   @override
   void initState() {
@@ -313,6 +338,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               ScoreBadge(score: me.commitmentScore, size: 52),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SsCard(
+          child: Row(
+            children: <Widget>[
+              AvatarPhoto(
+                repo: widget.repo,
+                path: me.avatarPath,
+                name: me.fullName,
+                size: 60,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(T('صورتك', 'Your photo'),
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(T('بتظهر للركاب مع رحلتك', 'Riders see it with your ride'),
+                        style: const TextStyle(fontSize: 11.5, color: C.muted)),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: _busyAvatar ? null : _uploadAvatar,
+                child: Text(_busyAvatar
+                    ? T('بيرفع...', 'Uploading...')
+                    : me.avatarPath.isEmpty
+                        ? T('ارفع صورة', 'Upload')
+                        : T('تغيير', 'Change')),
+              ),
             ],
           ),
         ),

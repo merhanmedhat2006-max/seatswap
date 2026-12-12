@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n.dart';
 import '../location.dart';
 import '../models.dart';
+import '../photos.dart';
 import '../repo.dart';
 import '../skeletons.dart';
 import '../theme.dart';
@@ -269,10 +270,37 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                             ? ride.kindLabel
                             : vehicleLabel(ride.driverVehicleType),
                       ),
-                      InfoRow(
-                        icon: Icons.badge_outlined,
-                        label: T('السواق', 'Driver'),
-                        value: ride.driverName,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: <Widget>[
+                            AvatarPhoto(
+                              repo: widget.repo,
+                              path: ride.driverAvatarPath,
+                              name: ride.driverName,
+                              size: 34,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(T('السواق', 'Driver'),
+                                      style: const TextStyle(
+                                          fontSize: 11, color: C.muted)),
+                                  Text(
+                                    ride.driverName.isEmpty
+                                        ? T('سواق', 'Driver')
+                                        : ride.driverName,
+                                    style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       InfoRow(
                         icon: Icons.star_rounded,
@@ -299,7 +327,11 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _CarPhoto(repo: widget.repo, driverId: ride.driverId),
+                _CarPhoto(
+                  repo: widget.repo,
+                  driverId: ride.driverId,
+                  path: ride.driverVehiclePath,
+                ),
                 const SizedBox(height: 20),
                 if (_booking == null)
                   FilledButton.icon(
@@ -354,6 +386,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                                     repo: widget.repo,
                                     bookingId: _booking!.id,
                                     counterpartName: ride.driverName,
+                                    counterpartAvatar: ride.driverAvatarPath,
                                   ),
                                 ),
                               ),
@@ -448,10 +481,11 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
 /// for. Any signed-in user may read this one; the driver's ID and licence stay
 /// private. Nothing renders when the driver has not uploaded a photo.
 class _CarPhoto extends StatefulWidget {
-  const _CarPhoto({required this.repo, required this.driverId});
+  const _CarPhoto({required this.repo, required this.driverId, this.path = ''});
 
   final SeatRepo repo;
   final String driverId;
+  final String path;
 
   @override
   State<_CarPhoto> createState() => _CarPhotoState();
@@ -468,7 +502,9 @@ class _CarPhotoState extends State<_CarPhoto> {
   }
 
   Future<void> _load() async {
-    final String? url = await widget.repo.signedVehicleUrl(widget.driverId);
+    final String? url = widget.path.isNotEmpty
+        ? await PhotoCache.url(widget.repo, widget.path, 'vehicle')
+        : await widget.repo.signedVehicleUrl(widget.driverId);
     if (mounted) {
       setState(() {
         _url = url;

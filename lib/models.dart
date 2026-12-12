@@ -63,6 +63,7 @@ class Profile {
     this.idStatus = '',
     this.vehiclePath = '',
     this.vehicleStatus = '',
+    this.avatarPath = '',
     this.verified = false,
     this.plate = '',
     this.vehicleType = '',
@@ -78,6 +79,7 @@ class Profile {
   final String idStatus;
   final String vehiclePath; // car photo, readable by riders
   final String vehicleStatus;
+  final String avatarPath; // profile picture, readable by signed-in users
 
   /// Public badge: the national ID and the licence are both on file. It says
   /// documents uploaded, not identity verified.
@@ -119,6 +121,7 @@ class Profile {
     String? idStatus,
     String? vehiclePath,
     String? vehicleStatus,
+    String? avatarPath,
     bool? verified,
     String? plate,
     String? vehicleType,
@@ -139,6 +142,7 @@ class Profile {
       idStatus: idStatus ?? this.idStatus,
       vehiclePath: vehiclePath ?? this.vehiclePath,
       vehicleStatus: vehicleStatus ?? this.vehicleStatus,
+      avatarPath: avatarPath ?? this.avatarPath,
       verified: verified ?? this.verified,
       plate: plate ?? this.plate,
       vehicleType: vehicleType ?? this.vehicleType,
@@ -162,6 +166,7 @@ class Profile {
       idStatus: asStr(m['id_status']),
       vehiclePath: asStr(m['vehicle_path']),
       vehicleStatus: asStr(m['vehicle_status']),
+      avatarPath: asStr(m['avatar_path']),
       verified: m['verified'] == true,
       plate: asStr(m['plate']),
       vehicleType: asStr(m['vehicle_type']),
@@ -189,6 +194,8 @@ class Ride {
     this.driverRatingCount = 0,
     this.driverVerified = false,
     this.driverVehicleType = '',
+    this.driverAvatarPath = '',
+    this.driverVehiclePath = '',
     this.lat,
     this.lng,
     this.waitlistCount = 0,
@@ -211,6 +218,8 @@ class Ride {
   final double driverRating;
   final int driverRatingCount;
   final String driverVehicleType;
+  final String driverAvatarPath;
+  final String driverVehiclePath;
   final bool driverVerified;
   final double? lat;
   final double? lng;
@@ -290,6 +299,8 @@ class Ride {
       driverRatingCount: ratingCount,
       driverVerified: driver['verified'] == true,
       driverVehicleType: asStr(driver['vehicle_type']),
+      driverAvatarPath: asStr(driver['avatar_path']),
+      driverVehiclePath: asStr(driver['vehicle_path']),
       lat: m['lat'] == null ? null : asDouble(m['lat']),
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       waitlistCount: asInt(m['waitlist_count']),

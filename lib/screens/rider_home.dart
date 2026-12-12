@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n.dart';
 import '../location.dart';
 import '../models.dart';
+import '../photos.dart';
 import '../repo.dart';
 import '../skeletons.dart';
 import '../theme.dart';
@@ -356,6 +357,7 @@ class _RiderHomeState extends State<RiderHome> {
             ...rides.map((Ride r) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: RideCard(
+                    repo: widget.repo,
                     ride: r,
                     distance: r.distanceFromPoint(locationService.lat, locationService.lng),
                     onTap: () => widget.onOpenRide(r),
@@ -370,11 +372,13 @@ class _RiderHomeState extends State<RiderHome> {
 class RideCard extends StatelessWidget {
   const RideCard({
     super.key,
+    required this.repo,
     required this.ride,
     required this.distance,
     required this.onTap,
   });
 
+  final SeatRepo repo;
   final Ride ride;
   final double? distance;
   final VoidCallback onTap;
@@ -461,6 +465,23 @@ class RideCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: <Widget>[
+              AvatarPhoto(
+                repo: repo,
+                path: ride.driverAvatarPath,
+                name: ride.driverName,
+                size: 28,
+              ),
+              const SizedBox(width: 8),
+              if (ride.driverVehiclePath.isNotEmpty) ...<Widget>[
+                RectPhoto(
+                  repo: repo,
+                  path: ride.driverVehiclePath,
+                  bucket: 'vehicle',
+                  height: 34,
+                  width: 46,
+                ),
+                const SizedBox(width: 8),
+              ],
               if (ride.driverVerified) ...<Widget>[
                 Pill(
                   text: T('مستنداته مرفوعة', 'Documents uploaded'),

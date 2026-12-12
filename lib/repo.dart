@@ -33,6 +33,9 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> setDocumentStatus(String driverId, String docType, String status);
 
+  /// Stores the caller's profile picture and points the profile at it.
+  Future<void> uploadAvatar(Uint8List bytes, String extension);
+
   /// Completed rides per driver, counted by the database in one query.
   Future<Map<String, int>> driverRideCounts();
 
@@ -137,7 +140,7 @@ class SupabaseRepo extends SeatRepo {
   // key and the ride_locations join table added in 0003), so the embed has to
   // name the foreign key it means.
   static const String rideSelect =
-      '*, driver:profiles!rides_driver_id_fkey(full_name, rating_sum, rating_count, verified, vehicle_type)';
+      '*, driver:profiles!rides_driver_id_fkey(full_name, rating_sum, rating_count, verified, vehicle_type, avatar_path)';
 
   /// Reads the profile columns a ride or a booking card needs, keyed by id.
   /// Used instead of an embedded join where two relationships exist between the
@@ -174,6 +177,25 @@ class SupabaseRepo extends SeatRepo {
     return out;
   }
 
+  /// The car photo path per driver, in one read, for the ride cards.
+  Future<Map<String, String>> _vehiclePaths(Iterable<String> driverIds) async {
+    final List<String> ids = driverIds.where((String id) => id.isNotEmpty).toSet().toList();
+    if (ids.isEmpty) return <String, String>{};
+    try {
+      final List<Map<String, dynamic>> rows = rowsOf(await client
+          .from('driver_licences')
+          .select('driver_id, licence_path')
+          .eq('doc_type', 'vehicle')
+          .inFilter('driver_id', ids));
+      return <String, String>{
+        for (final Map<String, dynamic> r in rows)
+          asStr(r['driver_id']): asStr(r['licence_path']),
+      };
+    } catch (_) {
+      return <String, String>{};
+    }
+  }
+
   @override
   Future<List<Ride>> rides() async {
     final DateTime from = DateTime.now().subtract(const Duration(minutes: 45));
@@ -186,10 +208,16 @@ class SupabaseRepo extends SeatRepo {
         .gte('depart_at', from.toUtc().toIso8601String())
         .order('depart_at', ascending: true));
     final Map<String, int> counts = await _waitlistCounts();
+    final Map<String, String> vehicles = await _vehiclePaths(
+        data.map((Map<String, dynamic> m) => asStr(m['driver_id'])));
     return data
         .map((Map<String, dynamic> m) => Ride.fromMap(<String, dynamic>{
               ...m,
               'waitlist_count': counts[asStr(m['id'])] ?? 0,
+              'driver': <String, dynamic>{
+                ...asMap(m['driver']),
+                'vehicle_path': vehicles[asStr(m['driver_id'])] ?? '',
+              },
             }))
         .toList();
   }
@@ -264,6 +292,24 @@ class SupabaseRepo extends SeatRepo {
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  Future<void> uploadAvatar(Uint8List bytes, String extension) async {
+    final String path =
+        '${_me.id}/avatar-${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await client.storage.from('avatars').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: extension == 'png' ? 'image/png' : 'image/jpeg',
+            upsert: true,
+          ),
+        );
+    await client.from('profiles').update(<String, dynamic>{
+      'avatar_path': path,
+    }).eq('id', _me.id);
+    await reloadProfile();
   }
 
   @override
@@ -840,6 +886,12 @@ class DemoRepo extends SeatRepo {
       idStatus: docType == 'national_id' ? status : null,
       vehicleStatus: docType == 'vehicle' ? status : null,
     );
+    notifyListeners();
+  }
+
+  @override
+  Future<void> uploadAvatar(Uint8List bytes, String extension) async {
+    _driver = _driver.copyWith(avatarPath: 'demo/avatar.$extension');
     notifyListeners();
   }
 
