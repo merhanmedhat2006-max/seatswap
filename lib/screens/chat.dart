@@ -28,10 +28,29 @@ class _RideChatScreenState extends State<RideChatScreen> {
   final TextEditingController _input = TextEditingController();
   bool _sending = false;
 
+  /// Created once for this open thread. Building a new stream inside build()
+  /// subscribes a second channel on every rebuild, which is how the same
+  /// message could end up on screen twice.
+  late final Stream<List<ChatMessage>> _stream =
+      widget.repo.messages(widget.bookingId);
+
   @override
   void dispose() {
     _input.dispose();
     super.dispose();
+  }
+
+  /// One entry per message id, in send order, so a local copy and the realtime
+  /// row for the same message collapse into one bubble.
+  List<ChatMessage> _byId(List<ChatMessage> rows) {
+    final Map<String, ChatMessage> unique = <String, ChatMessage>{};
+    for (final ChatMessage m in rows) {
+      unique[m.id.isEmpty
+          ? '${m.senderId}-${m.createdAt.microsecondsSinceEpoch}'
+          : m.id] = m;
+    }
+    return unique.values.toList()
+      ..sort((ChatMessage a, ChatMessage b) => a.createdAt.compareTo(b.createdAt));
   }
 
   Future<void> _send() async {
@@ -67,7 +86,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
         children: <Widget>[
           Expanded(
             child: StreamBuilder<List<ChatMessage>>(
-              stream: widget.repo.messages(widget.bookingId),
+              stream: _stream,
               builder: (BuildContext context,
                   AsyncSnapshot<List<ChatMessage>> snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting &&
@@ -76,7 +95,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
                       child: CircularProgressIndicator(color: C.cyan));
                 }
                 final List<ChatMessage> messages =
-                    snapshot.data ?? <ChatMessage>[];
+                    _byId(snapshot.data ?? <ChatMessage>[]);
                 if (messages.isEmpty) {
                   return EmptyState(
                     icon: Icons.chat_bubble_outline,

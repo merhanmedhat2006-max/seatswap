@@ -430,6 +430,86 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
     );
   }
 
+  String _pickupMessage(String reason) {
+    switch (reason) {
+      case 'wrong_code':
+        return T('الكود غلط، الصعود متسجلش', 'Wrong code, boarding was not recorded');
+      case 'too_many_attempts':
+        return T('محاولات كتير غلط. استنى ٥ دقايق وجرب تاني',
+            'Too many wrong attempts. Wait five minutes and try again');
+      case 'ride_not_boarding':
+        return T('ابدأ الرحلة الأول (صعود أو ماشية) قبل تسجيل الصعود',
+            'Start the ride first (boarding or running) before recording a pickup');
+      case 'booking_not_boardable':
+        return T('الحجز ده مش مؤكد، مينفعش يتسجل صعوده',
+            'This booking is not confirmed, so it cannot be boarded');
+      case 'no_boarding_code':
+        return T('مفيش كود على الحجز ده', 'This booking has no code');
+      default:
+        return T('الصعود متسجلش', 'Boarding was not recorded');
+    }
+  }
+
+  /// Boarding asks for the six-digit code the rider has. A wrong code does not
+  /// confirm anything: the database refuses it and counts the miss.
+  Future<void> _board(Booking b) async {
+    final TextEditingController code = TextEditingController();
+    final String? entered = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('كود الصعود', 'Boarding code')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              T('اسأل ${b.riderName.isEmpty ? 'الراكب' : b.riderName} عن الكود السداسي اللي عنده في الحجز.',
+                  'Ask ${b.riderName.isEmpty ? 'the rider' : b.riderName} for the six-digit code on their booking.'),
+              style: const TextStyle(fontSize: 12.5, color: C.muted, height: 1.5),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: code,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: T('الكود', 'Code'),
+                counterText: '',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(T('إلغاء', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(code.text.trim()),
+            child: Text(T('تأكيد', 'Confirm')),
+          ),
+        ],
+      ),
+    );
+    if (entered == null || entered.isEmpty) return;
+
+    try {
+      final String? reason = await widget.repo.markPickup(b.id, entered);
+      if (!mounted) return;
+      if (reason == null) {
+        toast(context, T('تم تسجيل الصعود', 'Boarding confirmed'));
+      } else {
+        toast(context, _pickupMessage(reason));
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        toast(context, T('مش قادر أسجل الصعود: $e', 'Could not record boarding: $e'));
+      }
+    }
+  }
+
   Widget _row(Booking b, bool canAct) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -487,10 +567,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
             if (canAct && !b.pickedUp)
               IconButton(
                 tooltip: T('صعد', 'Picked up'),
-                onPressed: () async {
-                  await widget.repo.markPickup(b.id);
-                  _load();
-                },
+                onPressed: () => _board(b),
                 icon: const Icon(Icons.how_to_reg_outlined, color: C.green),
               ),
             if (canAct)

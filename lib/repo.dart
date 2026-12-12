@@ -76,7 +76,16 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<List<Booking>> rideBookings(String rideId);
 
-  Future<void> markPickup(String bookingId);
+  /// Confirms boarding with the rider's six-digit code. Returns null on
+  /// success, or the reason the server gave ('wrong_code', 'too_many_attempts',
+  /// 'ride_not_boarding', 'booking_not_boardable').
+  Future<String?> markPickup(String bookingId, String code);
+
+  /// The boarding code of my own booking, or null when it is not mine.
+  Future<String?> boardingCode(String bookingId);
+
+  /// Marks the other party's messages in this thread as read.
+  Future<void> markThreadRead(String bookingId);
 
   Future<void> markNoShow(String bookingId);
 
@@ -439,8 +448,27 @@ class SupabaseRepo extends SeatRepo {
   }
 
   @override
-  Future<void> markPickup(String bookingId) async {
-    await client.rpc('driver_mark_pickup',
+  Future<String?> markPickup(String bookingId, String code) async {
+    final Map<String, dynamic> res = mapOf(await client.rpc('driver_mark_pickup',
+        params: <String, dynamic>{'p_booking_id': bookingId, 'p_code': code}));
+    if (res['ok'] == true) return null;
+    return asStr(res['reason'], 'wrong_code');
+  }
+
+  @override
+  Future<String?> boardingCode(String bookingId) async {
+    final Map<String, dynamic>? row = await client
+        .from('booking_codes')
+        .select('code')
+        .eq('booking_id', bookingId)
+        .maybeSingle();
+    if (row == null) return null;
+    return asStr(row['code']);
+  }
+
+  @override
+  Future<void> markThreadRead(String bookingId) async {
+    await client.rpc('mark_thread_read',
         params: <String, dynamic>{'p_booking_id': bookingId});
   }
 
@@ -1032,10 +1060,15 @@ class DemoRepo extends SeatRepo {
     return _bookings.where((Booking b) => b.rideId == rideId).toList();
   }
 
+  static const String demoBoardingCode = '428913';
+
   @override
-  Future<void> markPickup(String bookingId) async {
+  Future<String?> markPickup(String bookingId, String code) async {
+    if (code.trim() != demoBoardingCode) {
+      return 'wrong_code';
+    }
     final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
-    if (i < 0) return;
+    if (i < 0) return null;
     final Booking b = _bookings[i];
     _bookings[i] = Booking(
       id: b.id,
@@ -1049,6 +1082,28 @@ class DemoRepo extends SeatRepo {
       pickedUp: true,
     );
     notifyListeners();
+    return null;
+  }
+
+  @override
+  Future<String?> boardingCode(String bookingId) async => demoBoardingCode;
+
+  @override
+  Future<void> markThreadRead(String bookingId) async {
+    final List<ChatMessage> list = _messages[bookingId] ?? <ChatMessage>[];
+    for (int i = 0; i < list.length; i++) {
+      if (list[i].senderId != profile.id && list[i].readAt == null) {
+        list[i] = ChatMessage(
+          id: list[i].id,
+          rideId: list[i].rideId,
+          senderId: list[i].senderId,
+          body: list[i].body,
+          createdAt: list[i].createdAt,
+          readAt: DateTime.now(),
+        );
+      }
+    }
+    _chatFor(bookingId).add(List<ChatMessage>.from(list));
   }
 
   @override

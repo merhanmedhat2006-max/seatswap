@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../i18n.dart';
 import '../models.dart';
@@ -18,6 +19,75 @@ class MyBookingsScreen extends StatefulWidget {
 }
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  /// The rider's boarding code, shown on demand: it is what the driver types to
+  /// confirm the pickup, so it stays out of sight until the rider asks for it.
+  Future<void> _showCode(Booking b) async {
+    String? code;
+    try {
+      code = await widget.repo.boardingCode(b.id);
+    } catch (_) {
+      code = null;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('كود الصعود', 'Boarding code')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              code ?? T('الكود لسه مش جاهز، جرب تاني', 'The code is not ready yet, try again'),
+              style: const TextStyle(
+                  fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: 6),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              T('قول الكود للسواق وقت الصعود. من غيره مش هيقدر يسجل صعودك.',
+                  'Give this code to the driver when you board. Without it the pickup cannot be recorded.'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: C.muted, height: 1.5),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(T('إغلاق', 'Close')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A plain text summary through the phone's own share sheet.
+  Future<void> _shareBooking(Booking b) async {
+    final Ride? ride = b.ride;
+    final StringBuffer text = StringBuffer()
+      ..writeln(T('رحلة على SeatSwap', 'A ride on SeatSwap'));
+    if (ride != null) {
+      text.writeln('${ride.fromLabel} ← ${ride.toLabel}');
+      text.writeln('${dateTimeLabel(ride.departAt)}');
+      if (ride.driverName.isNotEmpty) {
+        text.writeln('${T('السواق', 'Driver')}: ${ride.driverName}');
+      }
+      final String car = <String>[
+        if (ride.driverVehicleType.isNotEmpty) vehicleLabel(ride.driverVehicleType) else ride.kindLabel,
+        if (ride.plate.isNotEmpty) ride.plate,
+      ].join(' · ');
+      if (car.isNotEmpty) text.writeln('${T('العربية', 'Car')}: $car');
+      text.writeln('${T('السعر', 'Fare')}: ${money(ride.price)}');
+    }
+    if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
+    try {
+      await SharePlus.instance.share(ShareParams(text: text.toString().trim()));
+    } catch (e) {
+      if (mounted) {
+        toast(context, T('مش قادر أفتح المشاركة: $e', 'Could not open sharing: $e'));
+      }
+    }
+  }
+
   List<Booking> _bookings = <Booking>[];
   bool _loading = true;
 
@@ -205,6 +275,23 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                   ],
                                 ),
                               ),
+                            Row(
+                              children: <Widget>[
+                                TextButton.icon(
+                                  onPressed: () => _showCode(b),
+                                  icon: const Icon(Icons.confirmation_number_outlined,
+                                      size: 18),
+                                  label: Text(T('كود الصعود', 'Boarding code'),
+                                      style: const TextStyle(fontSize: 12.5)),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () => _shareBooking(b),
+                                  icon: const Icon(Icons.share_outlined, size: 18),
+                                  label: Text(T('شارك', 'Share'),
+                                      style: const TextStyle(fontSize: 12.5)),
+                                ),
+                              ],
+                            ),
                             Row(
                               children: <Widget>[
                                 if (b.seatNo != null)

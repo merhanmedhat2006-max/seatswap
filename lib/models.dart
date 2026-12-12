@@ -474,6 +474,7 @@ class ChatMessage {
     required this.senderId,
     required this.body,
     required this.createdAt,
+    this.readAt,
   });
 
   final String id;
@@ -482,12 +483,18 @@ class ChatMessage {
   final String body;
   final DateTime createdAt;
 
+  /// When the other party opened the thread. Null means only one tick.
+  final DateTime? readAt;
+
+  bool get read => readAt != null;
+
   factory ChatMessage.fromMap(Map<String, dynamic> m) {
     return ChatMessage(
       id: asStr(m['id']),
       rideId: asStr(m['ride_id']),
       senderId: asStr(m['sender_id']),
       body: asStr(m['body']),
+      readAt: m['read_at'] == null ? null : asDate(m['read_at'], DateTime.now()),
       createdAt: asDate(m['created_at'], DateTime.now()),
     );
   }

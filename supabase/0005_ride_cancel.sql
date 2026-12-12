@@ -34,6 +34,11 @@ begin
   if v_ride.driver_id <> auth.uid() and not public.is_admin() then
     raise exception 'not_your_ride';
   end if;
+  -- Cancelling is final: a cancelled ride cannot be reopened, through this RPC
+  -- or any other path.
+  if v_ride.status = 'cancelled' and p_status <> 'cancelled' then
+    raise exception 'ride_cancelled';
+  end if;
 
   perform set_config('seatswap.server', 'on', true);
 
@@ -57,6 +62,54 @@ end $$;
 
 revoke all on function public.driver_set_ride_status(uuid, text) from public, anon;
 grant execute on function public.driver_set_ride_status(uuid, text) to authenticated;
+
+-- ------------------------------------------------ a cancelled ride is hidden -
+-- A cancelled ride is hidden from new riders, not from the people who had a
+-- seat: the driver still sees it, and so does a rider holding a booking on it,
+-- so nobody's history loses the ride. The booking test is a definer helper
+-- because a plain join to bookings inside this policy would recurse (bookings
+-- policies read rides).
+create or replace function public.holds_booking_on_ride(p_ride_id uuid)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.bookings b
+     where b.ride_id = p_ride_id and b.rider_id = auth.uid()
+  );
+$$;
+
+revoke all on function public.holds_booking_on_ride(uuid) from public, anon;
+grant execute on function public.holds_booking_on_ride(uuid) to authenticated;
+
+drop policy if exists rides_select on public.rides;
+create policy rides_select on public.rides
+  for select to authenticated
+  using (
+    status <> 'cancelled'
+    or driver_id = auth.uid()
+    or public.holds_booking_on_ride(id)
+  );
+
+-- ------------------------------------------- status changes go through the RPC -
+-- A driver can update his own ride row, but the status column is not his to
+-- write directly: it changes only inside driver_set_ride_status (and the admin
+-- path), which is what cancels the bookings. Without this a client could cancel
+-- a ride without cancelling its bookings, or reopen a cancelled ride.
+create or replace function public.rides_guard_status()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('seatswap.server', true), '') <> 'on'
+     and not public.is_admin() then
+    new.status := old.status;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists rides_status_guard on public.rides;
+create trigger rides_status_guard
+  before update on public.rides
+  for each row execute function public.rides_guard_status();
 
 -- --------------------------------------------------- a cancelled ride is shut -
 -- No new booking on a cancelled ride, whatever the caller does.

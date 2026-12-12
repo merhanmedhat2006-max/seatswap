@@ -31,6 +31,10 @@ class LiveRideMapScreen extends StatefulWidget {
 class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   final MapController _map = MapController();
   Timer? _timer;
+  String? _pushError;
+  List<Booking> _riders = <Booking>[];
+  late final Stream<List<LivePoint>> _stream =
+      widget.repo.locations(widget.ride.id);
   List<LivePoint> _points = <LivePoint>[];
   bool _firstFix = true;
 
@@ -44,6 +48,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       _push();
       _timer = Timer.periodic(const Duration(seconds: 15), (_) => _push());
     }
+    _loadRiders();
   }
 
   @override
@@ -52,14 +57,50 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
     super.dispose();
   }
 
+  /// The driver needs to know who is not on the map, not just see an empty one:
+  /// a rider who never opened the app has no row to show.
+  Future<void> _loadRiders() async {
+    if (widget.repo.profile.role != 'driver') return;
+    try {
+      final List<Booking> rows = await widget.repo.rideBookings(widget.ride.id);
+      if (!mounted) return;
+      setState(() {
+        _riders = rows
+            .where((Booking b) => b.status == 'confirmed' && !b.pickedUp)
+            .toList();
+      });
+    } catch (_) {
+      // the map still works without the manifest
+    }
+  }
+
   Future<void> _push() async {
     if (_rideOver) return;
-    if (!locationService.isReal && locationService.permissionDenied) return;
+    if (locationService.permissionDenied) {
+      if (mounted && _pushError == null) {
+        setState(() => _pushError =
+            T('محتاج إذن الموقع عشان تشارك مكانك على الخريطة',
+                'Location permission is needed to share your place on the map'));
+      }
+      return;
+    }
     try {
       await widget.repo
           .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
-    } catch (_) {
-      // A failed ping is not worth interrupting the screen for.
+      if (mounted && _pushError != null) setState(() => _pushError = null);
+    } catch (e) {
+      // A refused ping is not silent: the server refuses when the caller is not
+      // the driver or does not hold a confirmed booking, and that has to be
+      // visible instead of an empty map.
+      final String raw = e.toString();
+      final String msg = raw.contains('not_your_ride') || raw.contains('not_a_rider')
+          ? T('مشاركة الموقع متاحة لسواق الرحلة والركاب المؤكدين بس',
+              'Location sharing is only for the ride driver and confirmed riders')
+          : raw.contains('ride_not_active')
+              ? T('الرحلة مش شغالة، مشاركة الموقع مقفولة',
+                  'The ride is not running, so location sharing is closed')
+              : T('مش قادر أشارك موقعي: $e', 'Could not share your location: $e');
+      if (mounted) setState(() => _pushError = msg);
     }
   }
 
@@ -69,7 +110,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(T('الخريطة الحية', 'Live map'))),
       body: StreamBuilder<List<LivePoint>>(
-        stream: widget.repo.locations(widget.ride.id),
+        stream: _stream,
         builder: (BuildContext context, AsyncSnapshot<List<LivePoint>> snapshot) {
           final List<LivePoint> all = snapshot.data ?? <LivePoint>[];
           _points = all.where((LivePoint p) => p.isFresh).toList();
@@ -112,25 +153,68 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   ),
                   MarkerLayer(
                     markers: <Marker>[
-                      if (mine != null)
+                      // One marker per person sharing, not a single pin: on the
+                      // driver's map every rider with a confirmed booking is
+                      // its own marker.
+                      for (final LivePoint p in _points)
                         Marker(
-                          point: LatLng(mine.lat, mine.lng),
+                          point: LatLng(p.lat, p.lng),
                           width: 42,
                           height: 42,
-                          child: const _Pin(color: C.navy, icon: Icons.person),
-                        ),
-                      if (theirs != null)
-                        Marker(
-                          point: LatLng(theirs.lat, theirs.lng),
-                          width: 42,
-                          height: 42,
-                          child: const _Pin(
-                              color: C.cyan, icon: Icons.directions_bus_filled),
+                          child: _Pin(
+                            color: p.userId == me ? C.navy : C.cyan,
+                            icon: p.userId == me
+                                ? Icons.person
+                                : Icons.directions_bus_filled,
+                          ),
                         ),
                     ],
                   ),
                 ],
               ),
+              if (_pushError != null)
+                Positioned(
+                  top: 78,
+                  left: 12,
+                  right: 12,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: C.amber.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.amber),
+                    ),
+                    child: Text(_pushError!,
+                        style: const TextStyle(fontSize: 11.5, color: C.ink)),
+                  ),
+                ),
+              if (widget.repo.profile.role == 'driver' && _riders.isNotEmpty)
+                Positioned(
+                  top: _pushError == null ? 78 : 130,
+                  left: 12,
+                  right: 12,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.line),
+                    ),
+                    child: Text(
+                      _riders
+                                  .where((Booking b) => !_points
+                                      .any((LivePoint p) => p.userId == b.riderId))
+                                  .isEmpty
+                              ? T('كل الركاب بيشاركوا موقعهم', 'Every rider is sharing their place')
+                              : T(
+                                  '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} راكب لسه مش شارك موقعه',
+                                  '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} rider(s) have not shared their place yet'),
+                      style: const TextStyle(fontSize: 11.5, color: C.ink),
+                    ),
+                  ),
+                ),
               Positioned(
                 bottom: 6,
                 left: 8,
