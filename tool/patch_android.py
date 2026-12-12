@@ -53,6 +53,50 @@ if res_src.exists():
         for f in item.iterdir():
             shutil.copy2(f, target / f.name)
 
+# --- release signing --------------------------------------------------------
+# key.properties (written by CI from repository secrets) points at the stable
+# release keystore, so every APK is signed with the same key and installs over
+# the previous build. Without it the build keeps Flutter's debug signing.
+app_gradle = root / "android/app/build.gradle.kts"
+if app_gradle.exists():
+    gradle = app_gradle.read_text(encoding="utf-8")
+    if "seatswapSigning" not in gradle:
+        gradle = (
+            "import java.io.FileInputStream\n"
+            "import java.util.Properties\n\n" + gradle
+        )
+        gradle += """
+
+// SeatSwap: stable release signing.
+val seatswapKeyProperties = Properties()
+val seatswapKeyFile = rootProject.file("key.properties")
+if (seatswapKeyFile.exists()) {
+    FileInputStream(seatswapKeyFile).use { seatswapKeyProperties.load(it) }
+}
+
+android {
+    signingConfigs {
+        if (seatswapKeyFile.exists()) {
+            create("seatswapSigning") {
+                keyAlias = seatswapKeyProperties.getProperty("keyAlias")
+                keyPassword = seatswapKeyProperties.getProperty("keyPassword")
+                storeFile = file(seatswapKeyProperties.getProperty("storeFile"))
+                storePassword = seatswapKeyProperties.getProperty("storePassword")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            if (seatswapKeyFile.exists()) {
+                signingConfig = signingConfigs.getByName("seatswapSigning")
+            }
+        }
+    }
+}
+"""
+        app_gradle.write_text(gradle, encoding="utf-8")
+        print("patched", app_gradle, "(release signing)")
+
 # --- release lint -----------------------------------------------------------
 KOTLIN_BLOCK = """
 // SeatSwap: the release "vital lint" tasks crash inside AGP's JavaDoc parser on
