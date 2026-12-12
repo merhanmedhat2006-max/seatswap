@@ -310,7 +310,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
                       style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
                   Text(
-                    T('انشر الكراسي الفاضية، تابع الحجوزات، وسجّل الصعود والوصول.',
+                    T('انشر الكراسي الفاضية، تابع الحجوزات، وسجّل التحرك والوصول.',
                         'Post empty seats, follow the bookings, and mark pickup and arrival.'),
                     style: const TextStyle(fontSize: 12.5, color: C.muted, height: 1.5),
                   ),
@@ -429,7 +429,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
                   child: FilledButton(
                     onPressed: () => _setStatus(ride, 'boarding'),
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(42)),
-                    child: Text(T('ابدأ الصعود', 'Start boarding')),
+                    child: Text(T('احنا اتحركنا', 'We set off')),
                   ),
                 )
               else if (ride.status == 'boarding')
@@ -577,20 +577,20 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
   String _pickupMessage(String reason) {
     switch (reason) {
       case 'wrong_code':
-        return T('الكود غلط، الصعود متسجلش', 'Wrong code, boarding was not recorded');
+        return T('الكود غلط، مفيش تحرك', 'Wrong code, nothing was recorded');
       case 'too_many_attempts':
         return T('محاولات كتير غلط. استنى ٥ دقايق وجرب تاني',
             'Too many wrong attempts. Wait five minutes and try again');
       case 'ride_not_boarding':
-        return T('ابدأ الرحلة الأول (صعود أو ماشية) قبل تسجيل الصعود',
-            'Start the ride first (boarding or running) before recording a pickup');
+        return T('ابدأ الرحلة الأول (اتحركنا أو ماشية) قبل ما تسجل التحرك',
+            'Start the ride first (set off or running) before recording it');
       case 'booking_not_boardable':
         return T('الحجز ده مش مؤكد، مينفعش يتسجل صعوده',
             'This booking is not confirmed, so it cannot be boarded');
       case 'no_boarding_code':
         return T('مفيش كود على الحجز ده', 'This booking has no code');
       default:
-        return T('الصعود متسجلش', 'Boarding was not recorded');
+        return T('التحرك متسجلش', 'Nothing was recorded');
     }
   }
 
@@ -601,7 +601,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
     final String? entered = await showDialog<String>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: Text(T('كود الصعود', 'Boarding code')),
+        title: Text(T('كود الراكب', 'Rider code')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -642,14 +642,14 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
       final String? reason = await widget.repo.markPickup(b.id, entered);
       if (!mounted) return;
       if (reason == null) {
-        toast(context, T('تم تسجيل الصعود', 'Boarding confirmed'));
+        toast(context, T('اتسجل إننا اتحركنا', 'Recorded: we set off'));
       } else {
         toast(context, _pickupMessage(reason));
       }
       await _load();
     } catch (e) {
       if (mounted) {
-        toast(context, T('مش قادر أسجل الصعود: $e', 'Could not record boarding: $e'));
+        toast(context, T('مش قادر أسجل التحرك: $e', 'Could not record it: $e'));
       }
     }
   }
@@ -682,7 +682,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                     b.seatNo == null
                         ? b.statusLabel
                         : '${T('كرسي', 'Seat')} ${b.seatNo} · ${b.statusLabel}'
-                            '${b.pickedUp ? ' · ${T('صعد', 'picked up')}' : ''}',
+                            '${b.pickedUp ? ' · ${T('اتحركنا', 'set off')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),
                   if (b.paymentMethod.isNotEmpty)
@@ -710,7 +710,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
             ),
             if (canAct && !b.pickedUp)
               IconButton(
-                tooltip: T('صعد', 'Picked up'),
+                tooltip: T('احنا اتحركنا', 'We set off'),
                 onPressed: () => _board(b),
                 icon: const Icon(Icons.how_to_reg_outlined, color: C.green),
               ),

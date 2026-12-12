@@ -40,6 +40,8 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   /// True once the user has panned or zoomed: from then on the camera is left
   /// alone, so the map never yanks itself away from what they are looking at.
   bool _userMoved = false;
+  bool _tileError = false;
+  int _tileKey = 0;
 
   bool get _rideOver =>
       widget.ride.status == 'arrived' || widget.ride.status == 'cancelled';
@@ -159,10 +161,20 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   },
                 ),
                 children: <Widget>[
+                  // Carto's basemap: it answers plain browser and app requests
+                  // without the user-agent negotiation OSM's own tile server
+                  // applies, which is what left a blank canvas on her phone.
                   TileLayer(
-                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    urlTemplate:
+                        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                    subdomains: const <String>['a', 'b', 'c', 'd'],
                     userAgentPackageName: 'com.seatswap.seatswap',
                     maxZoom: 19,
+                    errorTileCallback: (TileImage tile, Object error, StackTrace? st) {
+                      if (mounted && _tileError == null) {
+                        setState(() => _tileError = true);
+                      }
+                    },
                   ),
                   MarkerLayer(
                     markers: <Marker>[
@@ -228,13 +240,47 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                     ),
                   ),
                 ),
+              if (_tileError)
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.amber),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.map_outlined, size: 18, color: C.amber),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            T('الخريطة مش بتحمّل. جرب تاني أو افتح الرابط في تطبيق الخرايط.',
+                                'The map is not loading. Retry, or open the location in a maps app.'),
+                            style: const TextStyle(fontSize: 11.5, color: C.ink),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _tileError = false;
+                            _tileKey++;
+                          }),
+                          child: Text(T('جرب تاني', 'Retry')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Positioned(
                 bottom: 6,
                 left: 8,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   color: Colors.white70,
-                  child: const Text('© OpenStreetMap',
+                  child: const Text('© OpenStreetMap · © CARTO',
                       style: TextStyle(fontSize: 10, color: C.muted)),
                 ),
               ),

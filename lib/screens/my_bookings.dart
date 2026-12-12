@@ -48,7 +48,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     await showDialog<void>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: Text(T('كود الصعود', 'Boarding code')),
+        title: Text(T('كود الركوب', 'Your ride code')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -59,8 +59,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              T('قول الكود للسواق وقت الصعود. من غيره مش هيقدر يسجل صعودك.',
-                  'Give this code to the driver when you board. Without it the pickup cannot be recorded.'),
+              T('قول الكود للسواق وقت ما تتحركوا. من غيره مش هيقدر يسجل التحرك.',
+                  'Give this code to the driver when you set off. Without it the ride cannot be recorded.'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12, color: C.muted, height: 1.5),
             ),
@@ -93,6 +93,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       ].join(' · ');
       if (car.isNotEmpty) text.writeln('${T('العربية', 'Car')}: $car');
       text.writeln('${T('السعر', 'Fare')}: ${money(ride.price)}');
+      // A location, not just words: the pin opens in any maps app.
+      final double? lat = ride.lat;
+      final double? lng = ride.lng;
+      if (lat != null && lng != null) {
+        text.writeln('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
+      }
     }
     if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
     try {
