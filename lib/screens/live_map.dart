@@ -37,6 +37,9 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       widget.repo.locations(widget.ride.id);
   List<LivePoint> _points = <LivePoint>[];
   bool _firstFix = true;
+  /// True once the user has panned or zoomed: from then on the camera is left
+  /// alone, so the map never yanks itself away from what they are looking at.
+  bool _userMoved = false;
 
   bool get _rideOver =>
       widget.ride.status == 'arrived' || widget.ride.status == 'cancelled';
@@ -136,6 +139,13 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _map.move(LatLng(center.lat, center.lng), 14);
             });
+          } else if (theirs != null && !_userMoved) {
+            // Follow the other party as new positions arrive, so a rider watches
+            // the driver move instead of a frozen first pin.
+            final LatLng target = LatLng(theirs.lat, theirs.lng);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _map.move(target, _map.camera.zoom);
+            });
           }
           return Stack(
             children: <Widget>[
@@ -144,6 +154,9 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 options: MapOptions(
                   initialCenter: LatLng(center.lat, center.lng),
                   initialZoom: 14,
+                  onPositionChanged: (MapCamera pos, bool gesture) {
+                    if (gesture) _userMoved = true;
+                  },
                 ),
                 children: <Widget>[
                   TileLayer(
