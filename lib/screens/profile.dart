@@ -28,6 +28,25 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  int? _ridesDone;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRideCount();
+  }
+
+  /// Counted by the database (driver_stats), not by walking a page of rides.
+  Future<void> _loadRideCount() async {
+    try {
+      final Map<String, int> counts = await widget.repo.driverRideCounts();
+      if (!mounted) return;
+      setState(() => _ridesDone = counts[widget.repo.profile.id] ?? 0);
+    } catch (_) {
+      // the count is a nice-to-have: no row means no count, not an error
+    }
+  }
+
   String? _busyDoc;
 
   String _docLabel(String status) {
@@ -321,6 +340,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     : '${me.rating.toStringAsFixed(1)} (${me.ratingCount})',
                 valueColor: C.amber,
               ),
+              if (me.isDriver)
+                InfoRow(
+                  icon: Icons.check_circle_outline,
+                  label: T('رحلات خلصتها', 'Rides completed'),
+                  value: _ridesDone == null ? '—' : '$_ridesDone',
+                  valueColor: C.green,
+                ),
               InfoRow(
                 icon: Icons.info_outline,
                 label: T('الإلغاء المتأخر', 'Late cancellation'),

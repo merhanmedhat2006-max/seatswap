@@ -33,6 +33,9 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> setDocumentStatus(String driverId, String docType, String status);
 
+  /// Completed rides per driver, counted by the database in one query.
+  Future<Map<String, int>> driverRideCounts();
+
   /// Signed URL for a driver's car photo, or null when he has not uploaded one.
   Future<String?> signedVehicleUrl(String driverId);
 
@@ -259,6 +262,16 @@ class SupabaseRepo extends SeatRepo {
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  Future<Map<String, int>> driverRideCounts() async {
+    final List<Map<String, dynamic>> rows =
+        rowsOf(await client.from('driver_stats').select());
+    return <String, int>{
+      for (final Map<String, dynamic> r in rows)
+        asStr(r['driver_id']): asInt(r['rides_done']),
+    };
   }
 
   @override
@@ -827,6 +840,11 @@ class DemoRepo extends SeatRepo {
     );
     notifyListeners();
   }
+
+  @override
+  Future<Map<String, int>> driverRideCounts() async => <String, int>{
+        _driver.id: _rides.where((Ride r) => r.status == 'arrived').length,
+      };
 
   @override
   Future<String?> signedVehicleUrl(String driverId) async => null;

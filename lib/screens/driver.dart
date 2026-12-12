@@ -33,7 +33,14 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
       final List<Ride> rides = await widget.repo.driverRides();
       if (mounted) {
         setState(() {
-          _rides = rides;
+          // A finished or cancelled ride leaves the list: it is no longer
+          // something the driver can act on.
+          _rides = rides
+              .where((Ride r) =>
+                  r.status == 'scheduled' ||
+                  r.status == 'boarding' ||
+                  r.status == 'departed')
+              .toList();
           _loading = false;
         });
       }

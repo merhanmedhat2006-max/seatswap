@@ -19,6 +19,22 @@ class MyBookingsScreen extends StatefulWidget {
 }
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  /// A booking is past once its ride is finished or cancelled, or the booking
+  /// itself is closed. Past rides stay as history, behind a collapsed section.
+  bool _isPast(Booking b) {
+    if (b.status == 'cancelled' || b.status == 'no_show' || b.status == 'completed') {
+      return true;
+    }
+    final Ride? ride = b.ride;
+    if (ride == null) return false;
+    return ride.status == 'arrived' || ride.status == 'cancelled';
+  }
+
+  List<Booking> get _current =>
+      _bookings.where((Booking b) => !_isPast(b)).toList();
+
+  List<Booking> get _past => _bookings.where(_isPast).toList();
+
   /// The rider's boarding code, shown on demand: it is what the driver types to
   /// confirm the pickup, so it stays out of sight until the rider asks for it.
   Future<void> _showCode(Booking b) async {
@@ -195,6 +211,123 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
   }
 
+  Widget _card(Booking b) {
+    final Ride? ride = b.ride;
+    final bool canRate = !b.rated &&
+        b.status != 'waitlisted' &&
+        b.status != 'cancelled' &&
+        (ride == null ||
+            ride.status == 'arrived' ||
+                ride.departAt.isBefore(DateTime.now()));
+    return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SsCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  ride == null
+                                      ? b.rideId
+                                      : '${ride.fromLabel} ← ${ride.toLabel}',
+                                  style: const TextStyle(
+                                      fontSize: 14.5, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              Pill(
+                                text: b.statusLabel,
+                                color: b.status == 'confirmed'
+                                    ? C.green
+                                    : b.status == 'waitlisted'
+                                        ? C.amber
+                                        : b.status == 'no_show'
+                                            ? C.red
+                                            : C.muted,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          if (ride != null)
+                            Text(
+                              '${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}',
+                              style: const TextStyle(fontSize: 12, color: C.muted),
+                            ),
+                          const SizedBox(height: 8),
+                          if (b.paymentMethod.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Row(
+                                children: <Widget>[
+                                  const Icon(Icons.payments_outlined,
+                                      size: 15, color: C.muted),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${paymentLabel(b)} · ${paymentStatusLabel(b)}',
+                                    style: const TextStyle(
+                                        fontSize: 11.5, color: C.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Row(
+                            children: <Widget>[
+                              TextButton.icon(
+                                onPressed: () => _showCode(b),
+                                icon: const Icon(Icons.confirmation_number_outlined,
+                                    size: 18),
+                                label: Text(T('كود الصعود', 'Boarding code'),
+                                    style: const TextStyle(fontSize: 12.5)),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => _shareBooking(b),
+                                icon: const Icon(Icons.share_outlined, size: 18),
+                                label: Text(T('شارك', 'Share'),
+                                    style: const TextStyle(fontSize: 12.5)),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: <Widget>[
+                              if (b.seatNo != null)
+                                Pill(
+                                  text: T('كرسي ${b.seatNo}', 'Seat ${b.seatNo}'),
+                                  color: C.navy,
+                                  icon: Icons.event_seat_outlined,
+                                  small: true,
+                                ),
+                              const Spacer(),
+                              if (b.isActive)
+                                TextButton(
+                                  onPressed: () => _cancel(b),
+                                  child: Text(T('إلغاء', 'Cancel')),
+                                ),
+                              if (canRate)
+                                TextButton(
+                                  onPressed: () => _rate(b),
+                                  child: Text(T('قيّمي', 'Rate')),
+                                ),
+                              if (ride != null)
+                                TextButton(
+                                  onPressed: () async {
+                                    await Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => RideDetailScreen(
+                                            repo: widget.repo, ride: ride),
+                                      ),
+                                    );
+                                    _load();
+                                  },
+                                  child: Text(T('الرحلة', 'Ride')),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+  }
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
@@ -216,122 +349,26 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                     subtitle: T('احجزي كرسي من الرئيسية وهيظهر هنا',
                         'Book a seat from Home and it will show up here'),
                   )
-                else
-                  ..._bookings.map((Booking b) {
-                    final Ride? ride = b.ride;
-                    final bool canRate = !b.rated &&
-                        b.status != 'waitlisted' &&
-                        b.status != 'cancelled' &&
-                        (ride == null || ride.status == 'arrived' || ride.departAt.isBefore(DateTime.now()));
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: SsCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Expanded(
-                                  child: Text(
-                                    ride == null
-                                        ? b.rideId
-                                        : '${ride.fromLabel} ← ${ride.toLabel}',
-                                    style: const TextStyle(
-                                        fontSize: 14.5, fontWeight: FontWeight.w800),
-                                  ),
-                                ),
-                                Pill(
-                                  text: b.statusLabel,
-                                  color: b.status == 'confirmed'
-                                      ? C.green
-                                      : b.status == 'waitlisted'
-                                          ? C.amber
-                                          : b.status == 'no_show'
-                                              ? C.red
-                                              : C.muted,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            if (ride != null)
-                              Text(
-                                '${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}',
-                                style: const TextStyle(fontSize: 12, color: C.muted),
-                              ),
-                            const SizedBox(height: 8),
-                            if (b.paymentMethod.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Row(
-                                  children: <Widget>[
-                                    const Icon(Icons.payments_outlined,
-                                        size: 15, color: C.muted),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '${paymentLabel(b)} · ${paymentStatusLabel(b)}',
-                                      style: const TextStyle(
-                                          fontSize: 11.5, color: C.muted),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            Row(
-                              children: <Widget>[
-                                TextButton.icon(
-                                  onPressed: () => _showCode(b),
-                                  icon: const Icon(Icons.confirmation_number_outlined,
-                                      size: 18),
-                                  label: Text(T('كود الصعود', 'Boarding code'),
-                                      style: const TextStyle(fontSize: 12.5)),
-                                ),
-                                TextButton.icon(
-                                  onPressed: () => _shareBooking(b),
-                                  icon: const Icon(Icons.share_outlined, size: 18),
-                                  label: Text(T('شارك', 'Share'),
-                                      style: const TextStyle(fontSize: 12.5)),
-                                ),
-                              ],
-                            ),
-                            Row(
-                              children: <Widget>[
-                                if (b.seatNo != null)
-                                  Pill(
-                                    text: T('كرسي ${b.seatNo}', 'Seat ${b.seatNo}'),
-                                    color: C.navy,
-                                    icon: Icons.event_seat_outlined,
-                                    small: true,
-                                  ),
-                                const Spacer(),
-                                if (b.isActive)
-                                  TextButton(
-                                    onPressed: () => _cancel(b),
-                                    child: Text(T('إلغاء', 'Cancel')),
-                                  ),
-                                if (canRate)
-                                  TextButton(
-                                    onPressed: () => _rate(b),
-                                    child: Text(T('قيّمي', 'Rate')),
-                                  ),
-                                if (ride != null)
-                                  TextButton(
-                                    onPressed: () async {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => RideDetailScreen(
-                                              repo: widget.repo, ride: ride),
-                                        ),
-                                      );
-                                      _load();
-                                    },
-                                    child: Text(T('الرحلة', 'Ride')),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
+                else ...<Widget>[
+                  ..._current.map(_card),
+                  if (_past.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Theme(
+                      data: Theme.of(context)
+                          .copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: EdgeInsets.zero,
+                        title: Text(
+                            T('رحلات سابقة (${_past.length})',
+                                'Past rides (${_past.length})'),
+                            style: const TextStyle(
+                                fontSize: 13.5, fontWeight: FontWeight.w800)),
+                        children: _past.map(_card).toList(),
                       ),
-                    );
-                  }),
+                    ),
+                  ],
+                ],
               ],
             ),
     );
