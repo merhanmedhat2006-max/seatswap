@@ -28,7 +28,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
     final Ride? ride = b.ride;
     if (ride == null) return false;
-    return ride.status == 'arrived' || ride.status == 'cancelled';
+    if (ride.status == 'cancelled') return true;
+    // An arrived ride is not history for a rider who has not boarded yet: that
+    // is exactly the moment they read their code out to the driver.
+    if (ride.status == 'arrived') return b.pickedUp;
+    return false;
   }
 
   List<Booking> get _current =>
