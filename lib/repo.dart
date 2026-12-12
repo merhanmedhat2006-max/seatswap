@@ -74,10 +74,6 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> setRideStatus(String rideId, String status);
 
-  /// Deletes a ride and everything hanging off it: its bookings, their chat
-  /// threads, its live locations and its ratings. Cannot be undone.
-  Future<void> deleteRide(String rideId);
-
   Future<List<Booking>> rideBookings(String rideId);
 
   Future<void> markPickup(String bookingId);
@@ -422,11 +418,6 @@ class SupabaseRepo extends SeatRepo {
   Future<void> setRideStatus(String rideId, String status) async {
     await client.rpc('driver_set_ride_status',
         params: <String, dynamic>{'p_ride_id': rideId, 'p_status': status});
-  }
-
-  @override
-  Future<void> deleteRide(String rideId) async {
-    await client.from('rides').delete().eq('id', rideId);
   }
 
   @override
@@ -1023,16 +1014,18 @@ class DemoRepo extends SeatRepo {
   @override
   Future<void> setRideStatus(String rideId, String status) async {
     _replaceRide(_rideById(rideId).copyWith(status: status));
+    if (status == 'cancelled') {
+      for (int k = 0; k < _bookings.length; k++) {
+        if (_bookings[k].rideId == rideId &&
+            (_bookings[k].status == 'confirmed' ||
+                _bookings[k].status == 'waitlisted')) {
+          _bookings[k] = _bookings[k].copyWith(status: 'cancelled');
+        }
+      }
+    }
     notifyListeners();
   }
 
-
-  @override
-  Future<void> deleteRide(String rideId) async {
-    _rides.removeWhere((Ride r) => r.id == rideId);
-    _bookings.removeWhere((Booking b) => b.rideId == rideId);
-    notifyListeners();
-  }
 
   @override
   Future<List<Booking>> rideBookings(String rideId) async {
