@@ -21,13 +21,20 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<WaitlistInfo> waitlistInfo(String rideId);
 
-  Future<void> uploadLicence(Uint8List bytes, String extension);
+  /// Stores one of the driver's documents: 'licence', 'national_id' or
+  /// 'vehicle'. The row lands approved, so there is no waiting step.
+  Future<void> uploadDocument(String docType, Uint8List bytes, String extension);
 
-  Future<String?> signedLicenceUrl(String path);
+  /// Signed URL for a stored document. The bucket follows the document type:
+  /// identity for the ID and the licence, vehicle for the car photo.
+  Future<String?> signedLicenceUrl(String path, {String bucket});
 
   Future<List<Profile>> allDrivers();
 
-  Future<void> setLicenceStatus(String driverId, String status);
+  Future<void> setDocumentStatus(String driverId, String docType, String status);
+
+  /// Signed URL for a driver's car photo, or null when he has not uploaded one.
+  Future<String?> signedVehicleUrl(String driverId);
 
   Future<void> refreshProfile();
 
@@ -114,8 +121,28 @@ class SupabaseRepo extends SeatRepo {
   @override
   Profile get profile => _me;
 
+  // PostgREST finds two paths between rides and profiles (the driver_id foreign
+  // key and the ride_locations join table added in 0003), so the embed has to
+  // name the foreign key it means.
   static const String rideSelect =
-      '*, driver:profiles(full_name, rating_sum, rating_count, verified, vehicle_type)';
+      '*, driver:profiles!rides_driver_id_fkey(full_name, rating_sum, rating_count, verified, vehicle_type)';
+
+  /// Reads the profile columns a ride or a booking card needs, keyed by id.
+  /// Used instead of an embedded join where two relationships exist between the
+  /// tables, which PostgREST refuses to resolve on its own.
+  Future<Map<String, Map<String, dynamic>>> _profilesByIds(
+      Iterable<String> ids) async {
+    final List<String> unique =
+        ids.where((String id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return <String, Map<String, dynamic>>{};
+    final List<Map<String, dynamic>> rows = rowsOf(await client
+        .from('profiles')
+        .select('id, full_name, rating_sum, rating_count, verified, vehicle_type')
+        .inFilter('id', unique));
+    return <String, Map<String, dynamic>>{
+      for (final Map<String, dynamic> row in rows) asStr(row['id']): row,
+    };
+  }
 
   Future<void> reloadProfile() async {
     final Map<String, dynamic> row =
@@ -156,8 +183,16 @@ class SupabaseRepo extends SeatRepo {
   Future<List<Booking>> myBookings() async {
     final List<Map<String, dynamic>> data = rowsOf(await client
         .from('bookings')
-        .select('*, ride:rides($rideSelect)')
+        .select('*, ride:rides(*)')
         .order('created_at', ascending: false));
+    final Map<String, Map<String, dynamic>> drivers = await _profilesByIds(
+        data.map((Map<String, dynamic> m) => asStr(asMap(m['ride'])['driver_id'])));
+    for (final Map<String, dynamic> m in data) {
+      if (m['ride'] is! Map) continue;
+      final Map<String, dynamic> ride = asMap(m['ride']);
+      final Map<String, dynamic>? driver = drivers[asStr(ride['driver_id'])];
+      if (driver != null) ride['driver'] = driver;
+    }
     return data.map(Booking.fromMap).toList();
   }
 
@@ -178,10 +213,13 @@ class SupabaseRepo extends SeatRepo {
   }
 
   @override
-  Future<void> uploadLicence(Uint8List bytes, String extension) async {
+  Future<void> uploadDocument(String docType, Uint8List bytes, String extension) async {
     final String path =
-        '${_me.id}/licence-${DateTime.now().millisecondsSinceEpoch}.$extension';
-    await client.storage.from('licences').uploadBinary(
+        '${_me.id}/$docType-${DateTime.now().millisecondsSinceEpoch}.$extension';
+    // The car photo lives in the vehicle bucket, which riders may read; the ID
+    // and the licence live in identity, which only the driver and an admin can.
+    final String bucket = docType == 'vehicle' ? 'vehicle' : 'identity';
+    await client.storage.from(bucket).uploadBinary(
           path,
           bytes,
           fileOptions: FileOptions(
@@ -191,23 +229,38 @@ class SupabaseRepo extends SeatRepo {
         );
     // The licence lives in its own private table: only this driver and an
     // admin can read it. profiles carries just the public verified badge.
+    // 0004 auto-approves on upload: the row is written approved and the
+    // verified badge follows from the files being there.
     await client.from('driver_licences').upsert(<String, dynamic>{
       'driver_id': _me.id,
+      'doc_type': docType,
       'licence_path': path,
-      'status': 'pending',
+      'status': 'approved',
       'uploaded_at': DateTime.now().toUtc().toIso8601String(),
-    });
+    }, onConflict: 'driver_id,doc_type');
     await reloadProfile();
   }
 
   @override
-  Future<String?> signedLicenceUrl(String path) async {
+  Future<String?> signedLicenceUrl(String path, {String bucket = 'identity'}) async {
     if (path.isEmpty) return null;
     try {
-      return await client.storage.from('licences').createSignedUrl(path, 3600);
+      return await client.storage.from(bucket).createSignedUrl(path, 3600);
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  Future<String?> signedVehicleUrl(String driverId) async {
+    final List<Map<String, dynamic>> rows = rowsOf(await client
+        .from('driver_licences')
+        .select('licence_path')
+        .eq('driver_id', driverId)
+        .eq('doc_type', 'vehicle')
+        .limit(1));
+    if (rows.isEmpty) return null;
+    return signedLicenceUrl(asStr(rows.first['licence_path']), bucket: 'vehicle');
   }
 
   @override
@@ -219,24 +272,46 @@ class SupabaseRepo extends SeatRepo {
         .order('created_at'));
     final List<Map<String, dynamic>> licences =
         rowsOf(await client.from('driver_licences').select());
-    final Map<String, Map<String, dynamic>> byDriver = <String, Map<String, dynamic>>{};
+    // One row per document now: fold the three into the driver's profile.
+    final Map<String, Map<String, Map<String, dynamic>>> byDriver =
+        <String, Map<String, Map<String, dynamic>>>{};
     for (final Map<String, dynamic> l in licences) {
-      byDriver[asStr(l['driver_id'])] = l;
+      final String driverId = asStr(l['driver_id']);
+      byDriver.putIfAbsent(driverId, () => <String, Map<String, dynamic>>{})[
+          asStr(l['doc_type'], 'licence')] = l;
     }
     return data.map((Map<String, dynamic> row) {
-      final Map<String, dynamic>? lic = byDriver[asStr(row['id'])];
+      final Map<String, Map<String, dynamic>> docs =
+          byDriver[asStr(row['id'])] ?? <String, Map<String, dynamic>>{};
+      String pathOf(String type) {
+        final Map<String, dynamic>? doc = docs[type];
+        return doc == null ? '' : asStr(doc['licence_path']);
+      }
+
+      String statusOf(String type) {
+        final Map<String, dynamic>? doc = docs[type];
+        return doc == null ? '' : asStr(doc['status']);
+      }
+
       return Profile.fromMap(<String, dynamic>{
         ...row,
-        'licence_path': lic == null ? '' : asStr(lic['licence_path']),
-        'licence_status': lic == null ? '' : asStr(lic['status']),
+        'licence_path': pathOf('licence'),
+        'licence_status': statusOf('licence'),
+        'id_path': pathOf('national_id'),
+        'id_status': statusOf('national_id'),
+        'vehicle_path': pathOf('vehicle'),
+        'vehicle_status': statusOf('vehicle'),
       });
     }).toList();
   }
 
   @override
-  Future<void> setLicenceStatus(String driverId, String status) async {
-    await client.rpc('admin_set_licence_status',
-        params: <String, dynamic>{'p_driver_id': driverId, 'p_status': status});
+  Future<void> setDocumentStatus(String driverId, String docType, String status) async {
+    await client.rpc('admin_set_document_status', params: <String, dynamic>{
+      'p_driver_id': driverId,
+      'p_doc_type': docType,
+      'p_status': status,
+    });
   }
 
   @override
@@ -348,9 +423,17 @@ class SupabaseRepo extends SeatRepo {
   Future<List<Booking>> rideBookings(String rideId) async {
     final List<Map<String, dynamic>> data = rowsOf(await client
         .from('bookings')
-        .select('*, rider:profiles(full_name)')
+        .select('*')
         .eq('ride_id', rideId)
         .order('created_at', ascending: true));
+    final Map<String, Map<String, dynamic>> riders = await _profilesByIds(
+        data.map((Map<String, dynamic> m) => asStr(m['rider_id'])));
+    for (final Map<String, dynamic> m in data) {
+      final Map<String, dynamic>? rider = riders[asStr(m['rider_id'])];
+      if (rider != null) {
+        m['rider'] = <String, dynamic>{'full_name': rider['full_name']};
+      }
+    }
     return data.map(Booking.fromMap).toList();
   }
 
@@ -496,6 +579,10 @@ class DemoRepo extends SeatRepo {
     lng: 31.6125,
     licencePath: 'demo/licence.jpg',
     licenceStatus: 'approved',
+    idPath: 'demo/national_id.jpg',
+    idStatus: 'approved',
+    vehiclePath: 'demo/vehicle.jpg',
+    vehicleStatus: 'approved',
     plate: 'س ط ب ٣٤٧٢',
     vehicleType: 'microbus',
   );
@@ -683,46 +770,37 @@ class DemoRepo extends SeatRepo {
   }
 
   @override
-  Future<void> uploadLicence(Uint8List bytes, String extension) async {
-    _driver = Profile(
-      id: _driver.id,
-      fullName: _driver.fullName,
-      role: _driver.role,
-      phone: _driver.phone,
-      commitmentScore: _driver.commitmentScore,
-      ratingSum: _driver.ratingSum,
-      ratingCount: _driver.ratingCount,
-      lat: _driver.lat,
-      lng: _driver.lng,
-      licencePath: 'demo/licence.$extension',
-      licenceStatus: 'pending',
+  Future<void> uploadDocument(String docType, Uint8List bytes, String extension) async {
+    final String path = 'demo/$docType.$extension';
+    _driver = _driver.copyWith(
+      licencePath: docType == 'licence' ? path : null,
+      licenceStatus: docType == 'licence' ? 'approved' : null,
+      idPath: docType == 'national_id' ? path : null,
+      idStatus: docType == 'national_id' ? 'approved' : null,
+      vehiclePath: docType == 'vehicle' ? path : null,
+      vehicleStatus: docType == 'vehicle' ? 'approved' : null,
     );
     notifyListeners();
   }
 
   @override
-  Future<String?> signedLicenceUrl(String path) async => null;
+  Future<String?> signedLicenceUrl(String path, {String bucket = 'identity'}) async => null;
 
   @override
   Future<List<Profile>> allDrivers() async => <Profile>[_driver];
 
   @override
-  Future<void> setLicenceStatus(String driverId, String status) async {
-    _driver = Profile(
-      id: _driver.id,
-      fullName: _driver.fullName,
-      role: _driver.role,
-      phone: _driver.phone,
-      commitmentScore: _driver.commitmentScore,
-      ratingSum: _driver.ratingSum,
-      ratingCount: _driver.ratingCount,
-      lat: _driver.lat,
-      lng: _driver.lng,
-      licencePath: _driver.licencePath,
-      licenceStatus: status,
+  Future<void> setDocumentStatus(String driverId, String docType, String status) async {
+    _driver = _driver.copyWith(
+      licenceStatus: docType == 'licence' ? status : null,
+      idStatus: docType == 'national_id' ? status : null,
+      vehicleStatus: docType == 'vehicle' ? status : null,
     );
     notifyListeners();
   }
+
+  @override
+  Future<String?> signedVehicleUrl(String driverId) async => null;
 
   @override
   Future<void> refreshProfile() async {}

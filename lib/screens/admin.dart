@@ -47,17 +47,53 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
-  Future<void> _viewLicence(Profile driver) async {
-    final String? url = await widget.repo.signedLicenceUrl(driver.licencePath);
+  String _docTitle(String docType) {
+    switch (docType) {
+      case 'national_id':
+        return T('بطاقة الرقم القومي', 'National ID');
+      case 'vehicle':
+        return T('صورة العربية', 'Car photo');
+      default:
+        return T('رخصة القيادة', 'Licence');
+    }
+  }
+
+  String _docPath(Profile d, String docType) {
+    switch (docType) {
+      case 'national_id':
+        return d.idPath;
+      case 'vehicle':
+        return d.vehiclePath;
+      default:
+        return d.licencePath;
+    }
+  }
+
+  String _docStatus(Profile d, String docType) {
+    switch (docType) {
+      case 'national_id':
+        return d.idStatus;
+      case 'vehicle':
+        return d.vehicleStatus;
+      default:
+        return d.licenceStatus;
+    }
+  }
+
+  Future<void> _viewDocument(Profile driver, String docType) async {
+    final String path = _docPath(driver, docType);
+    final String bucket = docType == 'vehicle' ? 'vehicle' : 'identity';
+    final String? url =
+        await widget.repo.signedLicenceUrl(path, bucket: bucket);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: Text(driver.fullName),
+        title: Text('${driver.fullName} - ${_docTitle(docType)}'),
         content: SizedBox(
           width: 300,
-          child: driver.licencePath.isEmpty
-              ? Text(T('مفيش رخصة مرفوعة', 'No licence uploaded'))
+          child: path.isEmpty
+              ? Text(T('المستند مش مرفوع', 'This document is not uploaded'))
               : url == null
                   ? Text(T('مش قادر أفتح الملف', 'Could not open the file'))
                   : Image.network(
@@ -74,7 +110,7 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
           TextButton(
             onPressed: () async {
-              await widget.repo.setLicenceStatus(driver.id, 'rejected');
+              await widget.repo.setDocumentStatus(driver.id, docType, 'rejected');
               if (!mounted) return;
               Navigator.of(context).pop();
               _load();
@@ -83,7 +119,7 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              await widget.repo.setLicenceStatus(driver.id, 'approved');
+              await widget.repo.setDocumentStatus(driver.id, docType, 'approved');
               if (!mounted) return;
               Navigator.of(context).pop();
               _load();
@@ -183,26 +219,32 @@ class _AdminScreenState extends State<AdminScreen> {
                                 ),
                               ),
                               Pill(
-                                text: d.licenceStatus == 'approved'
-                                    ? T('موثق', 'Verified')
-                                    : d.licenceStatus == 'pending'
-                                        ? T('مراجعة', 'Pending')
-                                        : d.licenceStatus == 'rejected'
-                                            ? T('مرفوض', 'Rejected')
-                                            : T('لا يوجد', 'None'),
-                                color: d.licenceStatus == 'approved'
-                                    ? C.green
-                                    : d.licenceStatus == 'pending'
-                                        ? C.amber
-                                        : C.muted,
+                                text: d.verified
+                                    ? T('مستنداته مرفوعة', 'Documents uploaded')
+                                    : T('ناقص', 'Incomplete'),
+                                color: d.verified ? C.green : C.muted,
                                 small: true,
                               ),
-                              if (d.licencePath.isNotEmpty)
-                                IconButton(
-                                  onPressed: () => _viewLicence(d),
-                                  icon: const Icon(Icons.visibility_outlined),
-                                  tooltip: T('عرض الرخصة', 'View licence'),
-                                ),
+                              PopupMenuButton<String>(
+                                tooltip: T('المستندات', 'Documents'),
+                                icon: const Icon(Icons.folder_open_outlined),
+                                onSelected: (String docType) =>
+                                    _viewDocument(d, docType),
+                                itemBuilder: (BuildContext context) =>
+                                    <PopupMenuEntry<String>>[
+                                  for (final String docType in <String>[
+                                    'national_id',
+                                    'licence',
+                                    'vehicle'
+                                  ])
+                                    PopupMenuItem<String>(
+                                      value: docType,
+                                      child: Text(
+                                          '${_docTitle(docType)} · '
+                                          '${_docStatus(d, docType).isEmpty ? T('مش مرفوع', 'not uploaded') : _docStatus(d, docType)}'),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

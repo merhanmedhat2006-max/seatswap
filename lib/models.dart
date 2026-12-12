@@ -59,6 +59,11 @@ class Profile {
     this.lng,
     this.licencePath = '',
     this.licenceStatus = '',
+    this.idPath = '',
+    this.idStatus = '',
+    this.vehiclePath = '',
+    this.vehicleStatus = '',
+    this.verified = false,
     this.plate = '',
     this.vehicleType = '',
   });
@@ -69,6 +74,14 @@ class Profile {
   final String phone;
   final String licencePath;
   final String licenceStatus; // '' | pending | approved | rejected
+  final String idPath; // national ID card, private to the driver and an admin
+  final String idStatus;
+  final String vehiclePath; // car photo, readable by riders
+  final String vehicleStatus;
+
+  /// Public badge: the national ID and the licence are both on file. It says
+  /// documents uploaded, not identity verified.
+  final bool verified;
   final String plate;
   final String vehicleType; // microbus | bus | minibus | van
   final int commitmentScore;
@@ -91,6 +104,47 @@ class Profile {
     return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
   }
 
+  Profile copyWith({
+    String? fullName,
+    String? role,
+    String? phone,
+    int? commitmentScore,
+    int? ratingSum,
+    int? ratingCount,
+    double? lat,
+    double? lng,
+    String? licencePath,
+    String? licenceStatus,
+    String? idPath,
+    String? idStatus,
+    String? vehiclePath,
+    String? vehicleStatus,
+    bool? verified,
+    String? plate,
+    String? vehicleType,
+  }) {
+    return Profile(
+      id: id,
+      fullName: fullName ?? this.fullName,
+      role: role ?? this.role,
+      phone: phone ?? this.phone,
+      commitmentScore: commitmentScore ?? this.commitmentScore,
+      ratingSum: ratingSum ?? this.ratingSum,
+      ratingCount: ratingCount ?? this.ratingCount,
+      lat: lat ?? this.lat,
+      lng: lng ?? this.lng,
+      licencePath: licencePath ?? this.licencePath,
+      licenceStatus: licenceStatus ?? this.licenceStatus,
+      idPath: idPath ?? this.idPath,
+      idStatus: idStatus ?? this.idStatus,
+      vehiclePath: vehiclePath ?? this.vehiclePath,
+      vehicleStatus: vehicleStatus ?? this.vehicleStatus,
+      verified: verified ?? this.verified,
+      plate: plate ?? this.plate,
+      vehicleType: vehicleType ?? this.vehicleType,
+    );
+  }
+
   factory Profile.fromMap(Map<String, dynamic> m) {
     return Profile(
       id: asStr(m['id']),
@@ -104,6 +158,11 @@ class Profile {
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       licencePath: asStr(m['licence_path']),
       licenceStatus: asStr(m['licence_status']),
+      idPath: asStr(m['id_path']),
+      idStatus: asStr(m['id_status']),
+      vehiclePath: asStr(m['vehicle_path']),
+      vehicleStatus: asStr(m['vehicle_status']),
+      verified: m['verified'] == true,
       plate: asStr(m['plate']),
       vehicleType: asStr(m['vehicle_type']),
     );

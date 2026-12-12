@@ -461,7 +461,7 @@ class RideCard extends StatelessWidget {
             children: <Widget>[
               if (ride.driverVerified) ...<Widget>[
                 Pill(
-                  text: T('موثق', 'Verified'),
+                  text: T('مستنداته مرفوعة', 'Documents uploaded'),
                   color: C.green,
                   icon: Icons.verified,
                   small: true,

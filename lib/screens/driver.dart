@@ -45,7 +45,27 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
     }
   }
 
+  /// Publishing needs the national ID, the licence and the car photo on file.
+  /// The database enforces the same rule, so this is only the plain message.
+  Future<bool> _documentsComplete() async {
+    final Profile me = widget.repo.profile;
+    final bool ok = me.idPath.isNotEmpty &&
+        me.idStatus == 'approved' &&
+        me.licencePath.isNotEmpty &&
+        me.licenceStatus == 'approved' &&
+        me.vehiclePath.isNotEmpty &&
+        me.vehicleStatus == 'approved';
+    if (!ok && mounted) {
+      toast(
+          context,
+          T('لازم ترفع البطاقة والرخصة وصورة العربية الأول من صفحة حسابك',
+              'Upload your ID, licence and car photo first, from your profile'));
+    }
+    return ok;
+  }
+
   Future<void> _newRide() async {
+    if (!await _documentsComplete()) return;
     final bool? created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,

@@ -28,23 +28,23 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool _busy = false;
+  String? _busyDoc;
 
-  String get _licenceLabel {
-    switch (widget.repo.profile.licenceStatus) {
+  String _docLabel(String status) {
+    switch (status) {
       case 'pending':
         return T('قيد المراجعة', 'Pending review');
       case 'approved':
-        return T('موثقة', 'Verified');
+        return T('مرفوعة ومعتمدة', 'Uploaded');
       case 'rejected':
         return T('مرفوضة', 'Rejected');
       default:
-        return T('مرفوعة', 'Not uploaded');
+        return T('ناقصة', 'Not uploaded');
     }
   }
 
-  Color get _licenceColor {
-    switch (widget.repo.profile.licenceStatus) {
+  Color _docColor(String status) {
+    switch (status) {
       case 'pending':
         return C.amber;
       case 'approved':
@@ -56,8 +56,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _uploadLicence() async {
-    setState(() => _busy = true);
+  Future<void> _upload(String docType) async {
+    setState(() => _busyDoc = docType);
     try {
       final XFile? picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
@@ -68,19 +68,94 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final Uint8List bytes = await picked.readAsBytes();
       final String name = picked.name.toLowerCase();
       final String ext = name.endsWith('.png') ? 'png' : 'jpeg';
-      await widget.repo.uploadLicence(bytes, ext);
+      await widget.repo.uploadDocument(docType, bytes, ext);
       if (!mounted) return;
-      toast(context, T('اترخصت الرخصة وبقت قيد المراجعة',
-          'Licence uploaded and waiting for review'));
+      toast(context, T('اترفع واتعتمد على طول', 'Uploaded and approved'));
     } catch (e) {
-      if (mounted) toast(context, T('فشل رفع الرخصة: $e', 'Upload failed: $e'));
+      if (mounted) toast(context, T('فشل الرفع: $e', 'Upload failed: $e'));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busyDoc = null);
     }
   }
 
-  Future<void> _viewLicence(String path) async {
-    final String? url = await widget.repo.signedLicenceUrl(path);
+  Widget _docCard({
+    required IconData icon,
+    required String title,
+    required String blurb,
+    required String path,
+    required String status,
+    required String docType,
+    required String bucket,
+    required String pickLabel,
+    required String replaceLabel,
+  }) {
+    final bool busy = _busyDoc == docType;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icon, color: C.navy),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w800)),
+                ),
+                Pill(text: _docLabel(status), color: _docColor(status)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(blurb,
+                style: const TextStyle(fontSize: 12, color: C.muted, height: 1.5)),
+            if (path.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              _LicenceThumb(repo: widget.repo, path: path, bucket: bucket),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: busy ? null : () => _upload(docType),
+                    style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44)),
+                    icon: busy
+                        ? const SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.upload_file, size: 18),
+                    label: Text(busy
+                        ? T('بيرفع...', 'Uploading...')
+                        : path.isEmpty
+                            ? pickLabel
+                            : replaceLabel),
+                  ),
+                ),
+                if (path.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: 10),
+                  IconButton(
+                    onPressed: () => _viewDoc(path, bucket),
+                    icon: const Icon(Icons.visibility_outlined),
+                    tooltip: T('عرض', 'View'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _viewDoc(String path, String bucket) async {
+    final String? url =
+        await widget.repo.signedLicenceUrl(path, bucket: bucket);
     if (!mounted) return;
     if (url == null) {
       toast(context, T('مش قادر أفتح الصورة دلوقتي', 'Cannot open the image right now'));
@@ -261,16 +336,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         if (me.isDriver) ...<Widget>[
           const SizedBox(height: 12),
+          Text(
+            T('المستندات بتتعتمد فورًا مع الرفع. البطاقة والرخصة خاصة، وصورة العربية بيشوفها الركاب.',
+                'Documents are approved as soon as you upload them. The ID and the licence stay private; riders see the car photo.'),
+            style: const TextStyle(fontSize: 11.5, color: C.muted, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          _docCard(
+            icon: Icons.credit_card,
+            title: T('بطاقة الرقم القومي', 'National ID card'),
+            blurb: T('خاصة: مش بتظهر لحد غيرك وغير الإدارة.',
+                'Private: only you and the admin can open it.'),
+            path: me.idPath,
+            status: me.idStatus,
+            docType: 'national_id',
+            bucket: 'identity',
+            pickLabel: T('ارفع البطاقة', 'Upload ID'),
+            replaceLabel: T('تغيير البطاقة', 'Replace ID'),
+          ),
+          _docCard(
+            icon: Icons.badge_outlined,
+            title: T('رخصة القيادة', 'Driving licence'),
+            blurb: T('خاصة: مش بتظهر لحد غيرك وغير الإدارة.',
+                'Private: only you and the admin can open it.'),
+            path: me.licencePath,
+            status: me.licenceStatus,
+            docType: 'licence',
+            bucket: 'identity',
+            pickLabel: T('ارفع الرخصة', 'Upload licence'),
+            replaceLabel: T('تغيير الرخصة', 'Replace licence'),
+          ),
+          _docCard(
+            icon: Icons.directions_car_outlined,
+            title: T('صورة العربية', 'Photo of the car'),
+            blurb: T('الصورة دي بتظهر للركاب عشان يعرفوا العربية اللي يستنوها.',
+                'Riders see this photo so they know which car to look for.'),
+            path: me.vehiclePath,
+            status: me.vehicleStatus,
+            docType: 'vehicle',
+            bucket: 'vehicle',
+            pickLabel: T('ارفع صورة العربية', 'Upload car photo'),
+            replaceLabel: T('تغيير صورة العربية', 'Replace car photo'),
+          ),
           SsCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const Icon(Icons.directions_car_outlined, color: C.navy),
+                    const Icon(Icons.directions_car, color: C.navy),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(T('العربية', 'My vehicle'),
+                      child: Text(T('العربية', 'Vehicle'),
                           style: const TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w800)),
                     ),
@@ -280,92 +397,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                 ),
-                InfoRow(
-                  icon: Icons.confirmation_number_outlined,
-                  label: T('رقم اللوحة', 'Plate'),
-                  value: me.plate.isEmpty ? T('مش متسجل', 'Not set') : me.plate,
-                  valueColor: me.plate.isEmpty ? C.red : C.ink,
-                ),
-                InfoRow(
-                  icon: Icons.category_outlined,
-                  label: T('نوع العربية', 'Vehicle type'),
-                  value: me.vehicleType.isEmpty
-                      ? T('مش متسجل', 'Not set')
-                      : vehicleLabel(me.vehicleType),
-                ),
-                if (me.plate.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      T('رقم اللوحة مطلوب قبل نشر أي كراسي.',
-                          'A plate number is required before you can post seats.'),
-                      style: const TextStyle(fontSize: 11.5, color: C.amber),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-        if (me.isDriver) ...<Widget>[
-          const SizedBox(height: 12),
-          SsCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    const Icon(Icons.badge_outlined, color: C.navy),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(T('رخصة القيادة', 'Driving licence'),
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w800)),
-                    ),
-                    Pill(text: _licenceLabel, color: _licenceColor),
-                  ],
-                ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
-                  T('الرخصة بتتراجع من الإدارة قبل ما حسابك يبقى موثق. الملفات خاصة ومحدش غيرك وغير الإدارة يقدر يشوفها.',
-                      'An admin reviews your licence before your account is verified. Files are private: only you and the admin can open them.'),
-                  style: const TextStyle(fontSize: 12, color: C.muted, height: 1.5),
+                  '${me.plate.isEmpty ? '—' : me.plate}'
+                  '${me.vehicleType.isEmpty ? '' : ' · ${vehicleLabel(me.vehicleType)}'}',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                 ),
-                if (me.licencePath.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 12),
-                  _LicenceThumb(repo: widget.repo, path: me.licencePath),
+                if (me.plate.isEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    T('رقم اللوحة مطلوب قبل نشر أي كراسي.',
+                        'A plate number is required before you can post seats.'),
+                    style: const TextStyle(fontSize: 11.5, color: C.amber),
+                  ),
                 ],
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: _busy ? null : _uploadLicence,
-                        style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(44)),
-                        icon: _busy
-                            ? const SizedBox(
-                                height: 16,
-                                width: 16,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.upload_file, size: 18),
-                        label: Text(_busy
-                            ? T('بيرفع...', 'Uploading...')
-                            : me.licencePath.isEmpty
-                                ? T('ارفع الرخصة', 'Upload licence')
-                                : T('تغيير الرخصة', 'Replace licence')),
-                      ),
-                    ),
-                    if (me.licencePath.isNotEmpty) ...<Widget>[
-                      const SizedBox(width: 10),
-                      IconButton(
-                        onPressed: () => _viewLicence(me.licencePath),
-                        icon: const Icon(Icons.visibility_outlined),
-                        tooltip: T('عرض', 'View'),
-                      ),
-                    ],
-                  ],
-                ),
               ],
             ),
           ),
@@ -491,10 +536,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 /// Reads the uploaded licence back from the private bucket through a signed URL
 /// (the bucket is private, so the app never holds a public link).
 class _LicenceThumb extends StatefulWidget {
-  const _LicenceThumb({required this.repo, required this.path});
+  const _LicenceThumb({required this.repo, required this.path, this.bucket = 'identity'});
 
   final SeatRepo repo;
   final String path;
+  final String bucket;
 
   @override
   State<_LicenceThumb> createState() => _LicenceThumbState();
@@ -511,7 +557,8 @@ class _LicenceThumbState extends State<_LicenceThumb> {
   }
 
   Future<void> _load() async {
-    final String? url = await widget.repo.signedLicenceUrl(widget.path);
+    final String? url =
+        await widget.repo.signedLicenceUrl(widget.path, bucket: widget.bucket);
     if (mounted) {
       setState(() {
         _url = url;

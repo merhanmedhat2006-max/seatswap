@@ -286,7 +286,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                         icon: Icons.verified_outlined,
                         label: T('توثيق السواق', 'Driver verification'),
                         value: ride.driverVerified
-                            ? T('موثق', 'Verified')
+                            ? T('مستنداته مرفوعة', 'Documents uploaded')
                             : T('لسه', 'Not yet'),
                         valueColor: ride.driverVerified ? C.green : C.muted,
                       ),
@@ -298,6 +298,8 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
+                _CarPhoto(repo: widget.repo, driverId: ride.driverId),
                 const SizedBox(height: 20),
                 if (_booking == null)
                   FilledButton.icon(
@@ -438,6 +440,72 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         const SizedBox(width: 5),
         Text(label, style: const TextStyle(fontSize: 11, color: C.muted)),
       ],
+    );
+  }
+}
+
+/// The car photo the driver uploaded, so the rider knows which car to look
+/// for. Any signed-in user may read this one; the driver's ID and licence stay
+/// private. Nothing renders when the driver has not uploaded a photo.
+class _CarPhoto extends StatefulWidget {
+  const _CarPhoto({required this.repo, required this.driverId});
+
+  final SeatRepo repo;
+  final String driverId;
+
+  @override
+  State<_CarPhoto> createState() => _CarPhotoState();
+}
+
+class _CarPhotoState extends State<_CarPhoto> {
+  String? _url;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final String? url = await widget.repo.signedVehicleUrl(widget.driverId);
+    if (mounted) {
+      setState(() {
+        _url = url;
+        _done = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_done || _url == null) return const SizedBox.shrink();
+    return SsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(Icons.directions_car, size: 18, color: C.navy),
+              const SizedBox(width: 8),
+              Text(T('صورة العربية', 'Car photo'),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.network(
+              _url!,
+              height: 160,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (BuildContext c, Object e, StackTrace? st) =>
+                  const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
