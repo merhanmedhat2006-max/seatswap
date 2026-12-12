@@ -120,6 +120,7 @@ class Ride {
     this.operatorName = '',
     this.driverRating = 0,
     this.driverRatingCount = 0,
+    this.driverVerified = false,
     this.lat,
     this.lng,
     this.waitlistCount = 0,
@@ -141,6 +142,7 @@ class Ride {
   final String operatorName;
   final double driverRating;
   final int driverRatingCount;
+  final bool driverVerified;
   final double? lat;
   final double? lng;
   final int waitlistCount;
@@ -182,6 +184,7 @@ class Ride {
       operatorName: operatorName,
       driverRating: driverRating,
       driverRatingCount: driverRatingCount,
+      driverVerified: driverVerified,
       lat: lat,
       lng: lng,
       waitlistCount: waitlistCount ?? this.waitlistCount,
@@ -208,6 +211,7 @@ class Ride {
       operatorName: asStr(m['operator_name']),
       driverRating: ratingCount == 0 ? 0 : asInt(driver['rating_sum']) / ratingCount,
       driverRatingCount: ratingCount,
+      driverVerified: driver['verified'] == true,
       lat: m['lat'] == null ? null : asDouble(m['lat']),
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       waitlistCount: asInt(m['waitlist_count']),

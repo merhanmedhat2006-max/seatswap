@@ -13,6 +13,10 @@
 --
 --  WHAT IS IN HERE
 --    * profiles / rides / bookings / ratings / campus_trips / attendance
+--    * driver_licences - the private licence row, readable by the driver and
+--      admins only; profiles carries just the public `verified` badge
+--    * explicit least-privilege grants (anon gets nothing, authenticated gets
+--      only the columns and verbs the app uses)
 --    * row level security: a driver writes only his own rides, a rider only
 --      his own bookings, a rider sees waitlist COUNTS but never other riders
 --    * trigger that creates a profile row on sign-up (role from metadata)
@@ -21,6 +25,7 @@
 --      set_attendance, admin_set_licence_status
 --    * private "licences" storage bucket + storage policies (a driver can
 --      upload/read only his own file, admins can read all)
+--    * my_profile view: the caller's own row, including his own licence
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -47,17 +52,29 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 -- --------------------------------------------------------------- tables ------
+-- Public-facing profile. Nothing private lives here: the licence file path and
+-- its review state sit in driver_licences, which only the driver and an admin
+-- can read. `verified` is the public badge riders may see.
 create table if not exists public.profiles (
-  id                 uuid primary key references auth.users (id) on delete cascade,
-  full_name          text not null default '',
-  role               public.user_role not null default 'rider',
-  commitment_score   int not null default 100 check (commitment_score between 0 and 100),
-  rating_sum         int not null default 0,
-  rating_count       int not null default 0,
-  licence_path       text,
-  licence_status     text check (licence_status in ('pending', 'approved', 'rejected')),
-  licence_uploaded_at timestamptz,
-  created_at         timestamptz not null default now()
+  id               uuid primary key references auth.users (id) on delete cascade,
+  full_name        text not null default '',
+  role             public.user_role not null default 'rider',
+  commitment_score int not null default 100 check (commitment_score between 0 and 100),
+  rating_sum       int not null default 0,
+  rating_count     int not null default 0,
+  verified         boolean not null default false,
+  created_at       timestamptz not null default now()
+);
+
+-- Driver-only private record: the licence file and its review state.
+create table if not exists public.driver_licences (
+  driver_id   uuid primary key references public.profiles (id) on delete cascade,
+  licence_path text not null,
+  status      text not null default 'pending'
+              check (status in ('pending', 'approved', 'rejected')),
+  uploaded_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewed_by uuid references public.profiles (id)
 );
 
 create table if not exists public.rides (
@@ -156,10 +173,7 @@ begin
     new.commitment_score := old.commitment_score;
     new.rating_sum := old.rating_sum;
     new.rating_count := old.rating_count;
-    if new.licence_status is distinct from old.licence_status
-       and new.licence_status <> 'pending' then
-      new.licence_status := old.licence_status;
-    end if;
+    new.verified := old.verified;
   end if;
   return new;
 end $$;
@@ -209,8 +223,29 @@ create or replace view public.campus_trip_stats as
   from public.attendance
   group by trip_id;
 
+-- The caller's own profile, including their own licence fields. The WHERE clause
+-- is what keeps this safe: a view runs as its owner, so it must filter itself.
+drop view if exists public.my_profile;
+create view public.my_profile as
+  select p.id,
+         p.full_name,
+         p.role,
+         p.commitment_score,
+         p.rating_sum,
+         p.rating_count,
+         p.verified,
+         p.created_at,
+         l.licence_path,
+         l.status      as licence_status,
+         l.uploaded_at as licence_uploaded_at
+  from public.profiles p
+  left join public.driver_licences l on l.driver_id = p.id
+  where p.id = auth.uid();
+
 grant select on public.ride_stats to authenticated;
 grant select on public.campus_trip_stats to authenticated;
+grant select on public.my_profile to authenticated;
+revoke all on public.my_profile from anon;
 
 -- ------------------------------------------------------------------ RPCs -----
 -- My own place in a ride's waitlist. Only the caller's position, never anyone
@@ -623,7 +658,13 @@ begin
   if p_status not in ('pending', 'approved', 'rejected') then raise exception 'bad_status'; end if;
 
   perform set_config('seatswap.server', 'on', true);
-  update public.profiles set licence_status = p_status where id = p_driver_id;
+
+  update public.driver_licences
+     set status = p_status, reviewed_at = now(), reviewed_by = auth.uid()
+   where driver_id = p_driver_id;
+  if not found then raise exception 'no_licence'; end if;
+
+  update public.profiles set verified = (p_status = 'approved') where id = p_driver_id;
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -649,14 +690,68 @@ revoke all on function public.promote_to_admin(text) from public, anon, authenti
 grant execute on function public.promote_to_admin(text) to service_role;
 
 -- ------------------------------------------------------------- privileges ----
-revoke all on function public.book_seat(uuid) from public;
-revoke all on function public.cancel_booking(uuid) from public;
-revoke all on function public.rate_driver(uuid, int, text) from public;
-revoke all on function public.driver_set_ride_status(uuid, text) from public;
-revoke all on function public.driver_mark_pickup(uuid) from public;
-revoke all on function public.driver_mark_no_show(uuid) from public;
-revoke all on function public.set_attendance(uuid, boolean) from public;
-revoke all on function public.admin_set_licence_status(uuid, text) from public;
+-- Least privilege. Anonymous visitors get nothing at all. A signed-in user gets
+-- exactly the columns and verbs the app uses, and RLS narrows every one of them
+-- to the caller's own rows. Nothing here is inherited by default.
+
+grant usage on schema public to anon, authenticated;
+
+revoke all on public.profiles, public.rides, public.bookings, public.ratings,
+              public.campus_trips, public.attendance, public.driver_licences
+  from anon;
+revoke all on public.ride_stats, public.campus_trip_stats, public.my_profile
+  from anon;
+
+-- profiles: a rider may read a driver's name, role, rating and verified badge.
+-- Commitment score is NOT in the grant; it only comes back through my_profile,
+-- for the caller's own row. The only column a client may write is its own name.
+revoke all on public.profiles from authenticated;
+grant select (id, full_name, role, rating_sum, rating_count, verified, created_at)
+  on public.profiles to authenticated;
+grant update (full_name) on public.profiles to authenticated;
+
+-- rides: read the network, write only rows RLS accepts (the owning driver).
+grant select, insert, update, delete on public.rides to authenticated;
+
+-- bookings / ratings / attendance: read only - every write is an RPC.
+grant select on public.bookings to authenticated;
+grant select on public.ratings to authenticated;
+grant select on public.attendance to authenticated;
+
+-- campus trips: read all, write the ones you own.
+grant select, insert, update, delete on public.campus_trips to authenticated;
+
+-- driver licences: the driver manages his own row, an admin reviews it. The
+-- RLS policies below keep the row private to the driver and the admin.
+grant select, insert, update, delete on public.driver_licences to authenticated;
+
+-- aggregate views: counts only, signed-in users only.
+grant select on public.ride_stats to authenticated;
+grant select on public.campus_trip_stats to authenticated;
+grant select on public.my_profile to authenticated;
+
+-- Helper functions are internal: no API caller can execute them.
+revoke all on function public.next_free_seat(uuid, int) from public, anon, authenticated;
+revoke all on function public.my_waitlist_position(uuid) from public, anon, authenticated;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.profiles_guard() from public, anon, authenticated;
+revoke all on function public.promote_to_admin(text) from public, anon, authenticated;
+grant execute on function public.promote_to_admin(text) to service_role;
+
+-- is_admin() is called from RLS policies, so signed-in users need to execute it.
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
+
+-- The RPC surface, signed-in users only.
+revoke all on function public.book_seat(uuid) from public, anon;
+revoke all on function public.cancel_booking(uuid) from public, anon;
+revoke all on function public.waitlist_info(uuid) from public, anon;
+revoke all on function public.rate_driver(uuid, int, text) from public, anon;
+revoke all on function public.driver_set_ride_status(uuid, text) from public, anon;
+revoke all on function public.driver_mark_pickup(uuid) from public, anon;
+revoke all on function public.driver_mark_no_show(uuid) from public, anon;
+revoke all on function public.set_attendance(uuid, boolean) from public, anon;
+revoke all on function public.admin_set_licence_status(uuid, text) from public, anon;
 
 grant execute on function public.book_seat(uuid) to authenticated;
 grant execute on function public.cancel_booking(uuid) to authenticated;
@@ -667,7 +762,6 @@ grant execute on function public.driver_mark_pickup(uuid) to authenticated;
 grant execute on function public.driver_mark_no_show(uuid) to authenticated;
 grant execute on function public.set_attendance(uuid, boolean) to authenticated;
 grant execute on function public.admin_set_licence_status(uuid, text) to authenticated;
-grant execute on function public.is_admin() to authenticated;
 
 -- -------------------------------------------------------- row level security -
 alter table public.profiles     enable row level security;
@@ -759,6 +853,32 @@ create policy attendance_select on public.attendance
                 where t.id = attendance.trip_id and t.owner_id = auth.uid())
     or public.is_admin()
   );
+
+alter table public.driver_licences enable row level security;
+
+-- Private: only the driver himself and an admin can read the licence row.
+drop policy if exists driver_licences_select on public.driver_licences;
+create policy driver_licences_select on public.driver_licences
+  for select to authenticated
+  using (driver_id = auth.uid() or public.is_admin());
+
+-- The driver may upload or replace his own licence, and the row can only be
+-- written with status 'pending'. Approval happens through the admin RPC, which
+-- runs as the definer and is therefore not limited by this policy.
+drop policy if exists driver_licences_insert_own on public.driver_licences;
+create policy driver_licences_insert_own on public.driver_licences
+  for insert to authenticated
+  with check (driver_id = auth.uid() and status = 'pending');
+
+drop policy if exists driver_licences_update_own on public.driver_licences;
+create policy driver_licences_update_own on public.driver_licences
+  for update to authenticated
+  using (driver_id = auth.uid())
+  with check (driver_id = auth.uid() and status = 'pending');
+
+drop policy if exists driver_licences_delete_own on public.driver_licences;
+create policy driver_licences_delete_own on public.driver_licences
+  for delete to authenticated using (driver_id = auth.uid());
 
 -- ------------------------------------------------ storage: driver licences ---
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

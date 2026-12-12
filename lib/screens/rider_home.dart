@@ -322,7 +322,7 @@ class RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double? km = ride.distanceFrom(me);
+    final double? distance = ride.distanceFrom(me);
     return SsCard(
       onTap: onTap,
       child: Column(
@@ -374,9 +374,9 @@ class RideCard extends StatelessWidget {
               const SizedBox(width: 12),
               _mini(Icons.event_seat_outlined,
                   ride.isFull ? T('ممتلئ', 'Full') : T('${ride.seatsLeft} فاضي', '${ride.seatsLeft} left')),
-              if (km != null) ...<Widget>[
+              if (distance != null) ...<Widget>[
                 const SizedBox(width: 12),
-                _mini(Icons.near_me_outlined, km(km)),
+                _mini(Icons.near_me_outlined, km(distance)),
               ],
             ],
           ),
@@ -396,6 +396,15 @@ class RideCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: <Widget>[
+              if (ride.driverVerified) ...<Widget>[
+                Pill(
+                  text: T('موثق', 'Verified'),
+                  color: C.green,
+                  icon: Icons.verified,
+                  small: true,
+                ),
+                const SizedBox(width: 6),
+              ],
               Stars(value: ride.driverRating, size: 14),
               const SizedBox(width: 6),
               Text(

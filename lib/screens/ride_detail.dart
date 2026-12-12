@@ -98,7 +98,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final Ride ride = widget.ride;
-    final double? km = ride.distanceFrom(widget.repo.profile);
+    final double? distance = ride.distanceFrom(widget.repo.profile);
     return Scaffold(
       appBar: AppBar(title: Text(T('تفاصيل الرحلة', 'Ride details'))),
       body: _loading
@@ -165,7 +165,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                           Expanded(
                             child: StatTile(
                               label: T('المسافة', 'Distance'),
-                              value: km == null ? '—' : km(km),
+                              value: distance == null ? '—' : km(distance),
                               icon: Icons.near_me_outlined,
                               color: C.navy,
                             ),
@@ -257,6 +257,14 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                             ? T('جديد', 'New')
                             : '${ride.driverRating.toStringAsFixed(1)} (${ride.driverRatingCount})',
                         valueColor: C.amber,
+                      ),
+                      InfoRow(
+                        icon: Icons.verified_outlined,
+                        label: T('توثيق السواق', 'Driver verification'),
+                        value: ride.driverVerified
+                            ? T('موثق', 'Verified')
+                            : T('لسه', 'Not yet'),
+                        valueColor: ride.driverVerified ? C.green : C.muted,
                       ),
                       InfoRow(
                         icon: Icons.business_outlined,

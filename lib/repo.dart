@@ -102,11 +102,11 @@ class SupabaseRepo extends SeatRepo {
   Profile get profile => _me;
 
   static const String rideSelect =
-      '*, driver:profiles(full_name, rating_sum, rating_count)';
+      '*, driver:profiles(full_name, rating_sum, rating_count, verified)';
 
   Future<void> reloadProfile() async {
     final Map<String, dynamic> row =
-        mapOf(await client.from('profiles').select().eq('id', _me.id).single());
+        mapOf(await client.from('my_profile').select().single());
     if (row.isNotEmpty) {
       _me = Profile.fromMap(row);
       notifyListeners();
@@ -176,11 +176,14 @@ class SupabaseRepo extends SeatRepo {
             upsert: true,
           ),
         );
-    await client.from('profiles').update(<String, dynamic>{
+    // The licence lives in its own private table: only this driver and an
+    // admin can read it. profiles carries just the public verified badge.
+    await client.from('driver_licences').upsert(<String, dynamic>{
+      'driver_id': _me.id,
       'licence_path': path,
-      'licence_status': 'pending',
-      'licence_uploaded_at': DateTime.now().toUtc().toIso8601String(),
-    }).eq('id', _me.id);
+      'status': 'pending',
+      'uploaded_at': DateTime.now().toUtc().toIso8601String(),
+    });
     await reloadProfile();
   }
 
@@ -196,9 +199,25 @@ class SupabaseRepo extends SeatRepo {
 
   @override
   Future<List<Profile>> allDrivers() async {
-    final List<Map<String, dynamic>> data = rowsOf(
-        await client.from('profiles').select().eq('role', 'driver').order('created_at'));
-    return data.map(Profile.fromMap).toList();
+    final List<Map<String, dynamic>> data = rowsOf(await client
+        .from('profiles')
+        .select('id, full_name, role, rating_sum, rating_count, verified, created_at')
+        .eq('role', 'driver')
+        .order('created_at'));
+    final List<Map<String, dynamic>> licences =
+        rowsOf(await client.from('driver_licences').select());
+    final Map<String, Map<String, dynamic>> byDriver = <String, Map<String, dynamic>>{};
+    for (final Map<String, dynamic> l in licences) {
+      byDriver[asStr(l['driver_id'])] = l;
+    }
+    return data.map((Map<String, dynamic> row) {
+      final Map<String, dynamic>? lic = byDriver[asStr(row['id'])];
+      return Profile.fromMap(<String, dynamic>{
+        ...row,
+        'licence_path': lic == null ? '' : asStr(lic['licence_path']),
+        'licence_status': lic == null ? '' : asStr(lic['status']),
+      });
+    }).toList();
   }
 
   @override

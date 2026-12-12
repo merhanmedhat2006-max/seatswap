@@ -225,11 +225,10 @@ class _AuthGateState extends State<AuthGate> {
     }
     if (mounted) setState(() => _loading = true);
     try {
-      Map<String, dynamic>? row =
-          await client.from('profiles').select().eq('id', user.id).maybeSingle();
+      Map<String, dynamic>? row = await client.from('my_profile').select().maybeSingle();
       if (row == null) {
         await Future<void>.delayed(const Duration(milliseconds: 900));
-        row = await client.from('profiles').select().eq('id', user.id).maybeSingle();
+        row = await client.from('my_profile').select().maybeSingle();
       }
       if (row == null) {
         throw Exception(T(
