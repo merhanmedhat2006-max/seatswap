@@ -9,6 +9,7 @@ import '../location.dart';
 import '../models.dart';
 import '../repo.dart';
 import '../theme.dart';
+import '../widgets.dart';
 
 /// Both parties on one map for the ride they share. Positions come from
 /// Supabase Realtime; this screen only writes my own position, every 15s.
@@ -41,6 +42,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   /// alone, so the map never yanks itself away from what they are looking at.
   bool _userMoved = false;
   bool _tileError = false;
+  bool _stopped = false;
   int _tileKey = 0;
 
   bool get _rideOver =>
@@ -80,7 +82,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   }
 
   Future<void> _push() async {
-    if (_rideOver) return;
+    if (_rideOver || _stopped) return;
     if (locationService.permissionDenied) {
       if (mounted && _pushError == null) {
         setState(() => _pushError =
@@ -274,6 +276,36 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                     ),
                   ),
                 ),
+              Positioned(
+                bottom: 30,
+                right: 12,
+                child: FloatingActionButton.extended(
+                  heroTag: 'stop-sharing',
+                  backgroundColor: _stopped ? C.line : C.navy,
+                  foregroundColor: _stopped ? C.muted : Colors.white,
+                  onPressed: _stopped
+                      ? null
+                      : () async {
+                          setState(() => _stopped = true);
+                          _timer?.cancel();
+                          try {
+                            await widget.repo.stopSharing(widget.ride.id);
+                          } catch (_) {
+                            // stopping locally still ends my sharing
+                          }
+                          if (mounted) {
+                            toast(
+                                context,
+                                T('وقفت مشاركة موقعك، ومش هتظهر لحد تاني',
+                                    'You stopped sharing, your place is no longer shown'));
+                          }
+                        },
+                  icon: const Icon(Icons.directions_walk, size: 18),
+                  label: Text(_stopped
+                      ? T('مشاركتك اتوقفت', 'Sharing stopped')
+                      : T('نزلت', 'I got off')),
+                ),
+              ),
               Positioned(
                 bottom: 6,
                 left: 8,

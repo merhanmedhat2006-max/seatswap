@@ -19,6 +19,7 @@ class MyBookingsScreen extends StatefulWidget {
 }
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  Map<String, int> _unread = <String, int>{};
   /// A booking is past once its ride is finished or cancelled, or the booking
   /// itself is closed. Past rides stay as history, behind a collapsed section.
   bool _isPast(Booking b) {
@@ -122,6 +123,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Future<void> _load() async {
     try {
       final List<Booking> list = await widget.repo.myBookings();
+      final Map<String, int> unread = await widget.repo.unreadCounts();
+      if (mounted) setState(() => _unread = unread);
       if (mounted) {
         setState(() {
           _bookings = list;

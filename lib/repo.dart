@@ -100,6 +100,12 @@ abstract class SeatRepo extends ChangeNotifier {
   /// The boarding code of my own booking, or null when it is not mine.
   Future<String?> boardingCode(String bookingId);
 
+  /// Ends my own location sharing on this ride: my marker disappears.
+  Future<void> stopSharing(String rideId);
+
+  /// Unread messages per booking for the caller, for the badge on a thread.
+  Future<Map<String, int>> unreadCounts();
+
   /// Marks the other party's messages in this thread as read.
   Future<void> markThreadRead(String bookingId);
 
@@ -567,6 +573,25 @@ class SupabaseRepo extends SeatRepo {
         .maybeSingle();
     if (row == null) return null;
     return asStr(row['code']);
+  }
+
+  @override
+  Future<void> stopSharing(String rideId) async {
+    await client.rpc('rider_got_off', params: <String, dynamic>{'p_ride_id': rideId});
+  }
+
+  @override
+  Future<Map<String, int>> unreadCounts() async {
+    try {
+      final List<Map<String, dynamic>> rows =
+          rowsOf(await client.rpc('my_unread_counts'));
+      return <String, int>{
+        for (final Map<String, dynamic> r in rows)
+          asStr(r['booking_id']): asInt(r['unread']),
+      };
+    } catch (_) {
+      return <String, int>{};
+    }
   }
 
   @override
@@ -1230,6 +1255,25 @@ class DemoRepo extends SeatRepo {
 
   @override
   Future<String?> boardingCode(String bookingId) async => demoBoardingCode;
+
+  @override
+  Future<void> stopSharing(String rideId) async {
+    final List<LivePoint> list = _locations[rideId] ?? <LivePoint>[];
+    list.removeWhere((LivePoint p) => p.userId == profile.id);
+    _locFor(rideId).add(List<LivePoint>.from(list));
+  }
+
+  @override
+  Future<Map<String, int>> unreadCounts() async {
+    final Map<String, int> out = <String, int>{};
+    _messages.forEach((String bookingId, List<ChatMessage> list) {
+      final int n = list
+          .where((ChatMessage m) => m.senderId != profile.id && !m.read)
+          .length;
+      if (n > 0) out[bookingId] = n;
+    });
+    return out;
+  }
 
   @override
   Future<void> markThreadRead(String bookingId) async {
