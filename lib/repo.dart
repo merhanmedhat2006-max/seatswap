@@ -103,6 +103,14 @@ abstract class SeatRepo extends ChangeNotifier {
   /// Ends my own location sharing on this ride: my marker disappears.
   Future<void> stopSharing(String rideId);
 
+  /// Live ride rows for rides I care about, so a status change made by the
+  /// driver reaches me without a manual refresh.
+  Stream<List<Ride>> rideStatus(List<String> rideIds);
+
+  /// Every message the caller is allowed to read, as a live stream. Row level
+  /// security limits this to the threads the caller is part of.
+  Stream<List<ChatMessage>> allMyMessages();
+
   /// Unread messages per booking for the caller, for the badge on a thread.
   Future<Map<String, int>> unreadCounts();
 
@@ -581,6 +589,27 @@ class SupabaseRepo extends SeatRepo {
   }
 
   @override
+  Stream<List<ChatMessage>> allMyMessages() {
+    return client
+        .from('ride_messages')
+        .stream(primaryKey: <String>['id'])
+        .order('created_at')
+        .map((List<Map<String, dynamic>> rows) =>
+            rows.map(ChatMessage.fromMap).toList());
+  }
+
+  @override
+  Stream<List<Ride>> rideStatus(List<String> rideIds) {
+    if (rideIds.isEmpty) return Stream<List<Ride>>.value(const <Ride>[]);
+    return client
+        .from('rides')
+        .stream(primaryKey: <String>['id'])
+        .inFilter('id', rideIds)
+        .map((List<Map<String, dynamic>> rows) =>
+            rows.map(Ride.fromMap).toList());
+  }
+
+  @override
   Future<Map<String, int>> unreadCounts() async {
     try {
       final List<Map<String, dynamic>> rows =
@@ -745,6 +774,17 @@ class DemoRepo extends SeatRepo {
   );
 
   final List<Ride> _rides = <Ride>[];
+
+  @override
+  Stream<List<ChatMessage>> allMyMessages() =>
+      Stream<List<ChatMessage>>.value(const <ChatMessage>[]);
+
+  @override
+  Stream<List<Ride>> rideStatus(List<String> rideIds) {
+    // The demo has no server to push from, so it answers once with what it has.
+    return Stream<List<Ride>>.value(
+        _rides.where((Ride r) => rideIds.contains(r.id)).toList());
+  }
   final List<Booking> _bookings = <Booking>[];
   final List<CampusTrip> _trips = <CampusTrip>[];
 

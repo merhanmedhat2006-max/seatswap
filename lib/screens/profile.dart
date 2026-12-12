@@ -232,61 +232,145 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// The car is not typed over. A plate and a type belong to the car in the
+  /// photo, so changing either means presenting a different car: a new photo,
+  /// and the plate and type that go with it, in the same step.
   Future<void> _editVehicle(Profile me) async {
+    final bool hasCar = me.plate.isNotEmpty;
     final TextEditingController plate = TextEditingController(text: me.plate);
     String type = me.vehicleType.isEmpty ? 'microbus' : me.vehicleType;
+    Uint8List? photo;
+    String photoExt = 'jpeg';
+    String? error;
+
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => StatefulBuilder(
         builder: (BuildContext context, void Function(void Function()) setD) =>
             AlertDialog(
-          title: Text(T('بيانات العربية', 'Vehicle details')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                controller: plate,
-                decoration: InputDecoration(
-                  labelText: T('رقم اللوحة', 'Plate number'),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: <ButtonSegment<String>>[
-                  ButtonSegment<String>(
-                      value: 'microbus', label: Text(T('ميكروباص', 'Microbus'))),
-                  ButtonSegment<String>(value: 'bus', label: Text(T('أتوبيس', 'Bus'))),
-                  ButtonSegment<String>(
-                      value: 'minibus', label: Text(T('ميني باص', 'Minibus'))),
+          title: Text(hasCar
+              ? T('تغيير العربية', 'Change the car')
+              : T('بيانات العربية', 'Vehicle details')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (hasCar) ...<Widget>[
+                  Text(
+                    T('اللوحة والنوع مش بيتعدلوا لوحدهم. لو العربية اتغيرت، ارفع صورة العربية الجديدة واكتب لوحتها ونوعها مع بعض.',
+                        'The plate and type are not edited on their own. If the car changed, upload the new car photo and enter its plate and type together.'),
+                    style: const TextStyle(
+                        fontSize: 12, color: C.muted, height: 1.5),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final XFile? picked = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              imageQuality: 75,
+                              maxWidth: 1800);
+                          if (picked == null) return;
+                          final Uint8List bytes = await picked.readAsBytes();
+                          final String name = picked.name.toLowerCase();
+                          setD(() {
+                            photo = bytes;
+                            photoExt = name.endsWith('.png') ? 'png' : 'jpeg';
+                            error = null;
+                          });
+                        } catch (e) {
+                          setD(() => error = T('مش قادر أقرأ الصورة: $e',
+                              'Could not read the photo: $e'));
+                        }
+                      },
+                      icon: Icon(photo == null
+                          ? Icons.add_a_photo_outlined
+                          : Icons.check_circle_outline),
+                      label: Text(photo == null
+                          ? T('صورة العربية الجديدة', 'New car photo')
+                          : T('الصورة اتاختارت', 'Photo selected')),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                 ],
-                selected: <String>{type},
-                onSelectionChanged: (Set<String> v) => setD(() => type = v.first),
-              ),
-            ],
+                TextField(
+                  controller: plate,
+                  decoration: InputDecoration(
+                    labelText: T('رقم اللوحة', 'Plate number'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: <ButtonSegment<String>>[
+                    ButtonSegment<String>(
+                        value: 'microbus',
+                        label: Text(T('ميكروباص', 'Microbus'))),
+                    ButtonSegment<String>(
+                        value: 'bus', label: Text(T('أتوبيس', 'Bus'))),
+                    ButtonSegment<String>(
+                        value: 'minibus',
+                        label: Text(T('ميني باص', 'Minibus'))),
+                  ],
+                  selected: <String>{type},
+                  onSelectionChanged: (Set<String> v) =>
+                      setD(() => type = v.first),
+                ),
+                if (error != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(error!,
+                      style: const TextStyle(fontSize: 12, color: C.red)),
+                ],
+                if (hasCar && photo == null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    T('من غير صورة العربية الجديدة مش هينفع أغير اللوحة.',
+                        'Without a new car photo the plate cannot be changed.'),
+                    style: const TextStyle(fontSize: 12, color: C.amber),
+                  ),
+                ],
+              ],
+            ),
           ),
           actions: <Widget>[
             TextButton(
                 onPressed: () => Navigator.of(context).pop(false),
                 child: Text(T('إلغاء', 'Cancel'))),
             FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(T('حفظ', 'Save'))),
+                onPressed: (hasCar && photo == null)
+                    ? null
+                    : () {
+                        if (plate.text.trim().isEmpty) {
+                          setD(() => error = T(
+                              'رقم اللوحة مطلوب', 'The plate number is required'));
+                          return;
+                        }
+                        Navigator.of(context).pop(true);
+                      },
+                child: Text(hasCar
+                    ? T('احفظ العربية الجديدة', 'Save the new car')
+                    : T('حفظ', 'Save'))),
           ],
         ),
       ),
     );
     if (ok != true) return;
-    if (plate.text.trim().isEmpty) {
-      if (mounted) {
-        toast(context, T('رقم اللوحة مطلوب', 'The plate number is required'));
-      }
-      return;
-    }
     try {
+      // Photo first: the new plate and type only go in once the car they
+      // describe is on file.
+      if (photo != null) {
+        await widget.repo.uploadDocument('vehicle', photo!, photoExt);
+      }
       await widget.repo.updateVehicle(plate.text.trim(), type);
       if (!mounted) return;
       setState(() {});
-      toast(context, T('اتحفظت بيانات العربية', 'Vehicle details saved'));
+      toast(
+          context,
+          hasCar
+              ? T('اتغيرت العربية', 'The car was changed')
+              : T('اتحفظت بيانات العربية', 'Vehicle details saved'));
     } catch (e) {
       if (mounted) toast(context, T('فشل الحفظ: $e', 'Could not save: $e'));
     }
@@ -479,7 +563,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     TextButton(
                       onPressed: () => _editVehicle(me),
-                      child: Text(T('تعديل', 'Edit')),
+                      child: Text(me.plate.isEmpty
+                          ? T('إضافة', 'Add')
+                          : T('تغيير العربية', 'Change car')),
                     ),
                   ],
                 ),

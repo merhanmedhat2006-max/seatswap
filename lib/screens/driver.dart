@@ -379,7 +379,8 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
           const SizedBox(height: 4),
           Text(
               '${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}'
-              '${ride.plate.isEmpty ? '' : ' · ${ride.plate}'}',
+              '${ride.plate.isEmpty ? '' : ' · ${ride.plate}'}'
+              '${ride.distanceFrom(widget.repo.profile) == null ? '' : ' · ${km(ride.distanceFrom(widget.repo.profile)!)}'}',
               style: const TextStyle(fontSize: 11.5, color: C.muted)),
           const SizedBox(height: 12),
           ClipRRect(
@@ -520,6 +521,14 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                       const SizedBox(height: 4),
                       Text(dateTimeLabel(widget.ride.departAt),
                           style: const TextStyle(fontSize: 12, color: C.muted)),
+                      if (widget.ride.distanceFrom(widget.repo.profile) != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                              T('${km(widget.ride.distanceFrom(widget.repo.profile)!)} من موقعك',
+                                  '${km(widget.ride.distanceFrom(widget.repo.profile)!)} from you'),
+                              style: const TextStyle(fontSize: 12, color: C.navy)),
+                        ),
                       const SizedBox(height: 10),
                       Row(
                         children: <Widget>[

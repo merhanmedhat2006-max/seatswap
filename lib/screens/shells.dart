@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../i18n.dart';
 import '../models.dart';
+import '../notify.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -35,6 +36,33 @@ class RiderShell extends StatefulWidget {
 
 class _RiderShellState extends State<RiderShell> {
   int _index = 0;
+  late final NotifyHub _hub = NotifyHub(widget.repo);
+
+  @override
+  void initState() {
+    super.initState();
+    _hub.start();
+  }
+
+  @override
+  void dispose() {
+    _hub.dispose();
+    super.dispose();
+  }
+
+  void _openNotice(RideNotice n) {
+    _hub.dismissBanner();
+    final Ride? ride = _hub.rides[n.rideId];
+    if (ride == null) {
+      toast(context, T('الرحلة دي مش في قايمة رحلاتك', 'That ride is not in your list'));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RideDetailScreen(repo: widget.repo, ride: ride),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,12 +91,21 @@ class _RiderShellState extends State<RiderShell> {
         title: const BrandLockup(emblem: 28, fontSize: 19),
         actions: <Widget>[
           ...widget.extraActions,
+          NotifyBell(
+            hub: _hub,
+            onOpen: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => NoticesScreen(hub: _hub, onOpenRide: _openNotice),
+              ),
+            ),
+          ),
           const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: <Widget>[
           if (widget.banner != null) widget.banner!,
+          NotifyBanner(hub: _hub, onTap: _openNotice),
           Expanded(child: IndexedStack(index: _index, children: pages)),
         ],
       ),

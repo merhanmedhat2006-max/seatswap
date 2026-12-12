@@ -38,6 +38,62 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
   /// The rider's boarding code, shown on demand: it is what the driver types to
   /// confirm the pickup, so it stays out of sight until the rider asks for it.
+  /// The driver is here: the rider reads the code out loud, the driver types it.
+  /// Same code and same holder as before, just shown large enough to read.
+  Future<void> _showBoardingNow(Booking b) async {
+    String? code;
+    try {
+      code = await widget.repo.boardingCode(b.id);
+    } catch (_) {
+      code = null;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('دي الكود بتاعك', 'This is your code')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              decoration: BoxDecoration(
+                color: C.bg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: C.navy, width: 2),
+              ),
+              child: Text(
+                code ??
+                    T('الكود لسه مش جاهز، جرب تاني',
+                        'The code is not ready yet, try again'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 40,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 10,
+                    color: C.navy),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              T('قول الكود ده للسواق بصوت واضح. هو اللي بيكتبه عشان يسجل إنك ركبت.',
+                  'Read this code out to the driver. The driver types it in to record that you boarded.'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: C.ink, height: 1.6),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(T('تمام', 'Got it')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showCode(Booking b) async {
     String? code;
     try {
@@ -278,6 +334,31 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                         fontSize: 11.5, color: C.muted),
                                   ),
                                 ],
+                              ),
+                            ),
+                          if (ride != null &&
+                              ride.status == 'arrived' &&
+                              !b.pickedUp &&
+                              b.status == 'confirmed')
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: SizedBox(
+                                width: double.infinity,
+                                child: FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: C.navy,
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 14),
+                                  ),
+                                  onPressed: () => _showBoardingNow(b),
+                                  icon: const Icon(Icons.directions_walk,
+                                      size: 20),
+                                  label: Text(
+                                    T('ركبت - اعرض الكود للسواق', 'I boarded - show my code'),
+                                    style: const TextStyle(
+                                        fontSize: 14, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
                               ),
                             ),
                           Row(
