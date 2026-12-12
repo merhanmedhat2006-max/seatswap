@@ -7,9 +7,9 @@ import '../widgets.dart';
 
 /// Sign up / sign in for the rider side and the driver side.
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key, required this.onOpenSettings});
+  const AuthScreen({super.key, required this.onDemo});
 
-  final VoidCallback onOpenSettings;
+  final VoidCallback onDemo;
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -25,6 +25,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _phone = TextEditingController();
+  final TextEditingController _plate = TextEditingController();
+  String _vehicleType = 'microbus';
 
   @override
   void dispose() {
@@ -32,6 +34,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _email.dispose();
     _password.dispose();
     _phone.dispose();
+    _plate.dispose();
     super.dispose();
   }
 
@@ -41,6 +44,11 @@ class _AuthScreenState extends State<AuthScreen> {
     if (!email.contains('@') || password.length < 6) {
       setState(() => _error = T('إيميل صحيح وكلمة سر ٦ حروف على الأقل.',
           'A valid email and a password of at least 6 characters.'));
+      return;
+    }
+    if (_signUp && _role == 'driver' && _plate.text.trim().isEmpty) {
+      setState(() => _error = T('رقم اللوحة مطلوب للسائق.',
+          'The vehicle plate number is required for a driver.'));
       return;
     }
     if (_signUp && _name.text.trim().isEmpty) {
@@ -61,6 +69,10 @@ class _AuthScreenState extends State<AuthScreen> {
             'full_name': _name.text.trim(),
             'role': _role,
             'phone': _phone.text.trim(),
+            if (_role == 'driver') ...<String, dynamic>{
+              'plate': _plate.text.trim(),
+              'vehicle_type': _vehicleType,
+            },
           },
         );
         if (res.session == null && mounted) {
@@ -184,6 +196,29 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (_role == 'driver') ...<Widget>[
+                  TextField(
+                    controller: _plate,
+                    decoration: InputDecoration(
+                      labelText: T('رقم اللوحة', 'Vehicle plate'),
+                      prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<String>(
+                    segments: <ButtonSegment<String>>[
+                      ButtonSegment<String>(
+                          value: 'microbus', label: Text(T('ميكروباص', 'Microbus'))),
+                      ButtonSegment<String>(value: 'bus', label: Text(T('أتوبيس', 'Bus'))),
+                      ButtonSegment<String>(
+                          value: 'minibus', label: Text(T('ميني باص', 'Minibus'))),
+                    ],
+                    selected: <String>{_vehicleType},
+                    onSelectionChanged: (Set<String> v) =>
+                        setState(() => _vehicleType = v.first),
+                  ),
+                  const SizedBox(height: 12),
+                ],
               ],
               TextField(
                 controller: _email,
@@ -228,13 +263,15 @@ class _AuthScreenState extends State<AuthScreen> {
                     : Text(_signUp ? T('إنشاء الحساب', 'Create account') : T('دخول', 'Sign in')),
               ),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: 22),
             Center(
               child: TextButton.icon(
-                onPressed: widget.onOpenSettings,
-                icon: const Icon(Icons.settings_outlined, size: 16),
-                label: Text(T('إعدادات السيرفر', 'Server settings'),
-                    style: const TextStyle(fontSize: 12.5)),
+                onPressed: widget.onDemo,
+                icon: const Icon(Icons.science_outlined, size: 15),
+                label: Text(
+                  T('تجربة الوضع التجريبي', 'Open demo mode'),
+                  style: const TextStyle(fontSize: 11.5, color: C.muted),
+                ),
               ),
             ),
           ],

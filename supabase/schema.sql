@@ -63,6 +63,8 @@ create table if not exists public.profiles (
   rating_sum       int not null default 0,
   rating_count     int not null default 0,
   verified         boolean not null default false,
+  plate            text,
+  vehicle_type     text,
   created_at       timestamptz not null default now()
 );
 
@@ -237,7 +239,9 @@ create view public.my_profile as
          p.created_at,
          l.licence_path,
          l.status      as licence_status,
-         l.uploaded_at as licence_uploaded_at
+         l.uploaded_at as licence_uploaded_at,
+         p.plate,
+         p.vehicle_type
   from public.profiles p
   left join public.driver_licences l on l.driver_id = p.id
   where p.id = auth.uid();
@@ -706,9 +710,10 @@ revoke all on public.ride_stats, public.campus_trip_stats, public.my_profile
 -- Commitment score is NOT in the grant; it only comes back through my_profile,
 -- for the caller's own row. The only column a client may write is its own name.
 revoke all on public.profiles from authenticated;
-grant select (id, full_name, role, rating_sum, rating_count, verified, created_at)
+grant select (id, full_name, role, rating_sum, rating_count, verified, plate,
+              vehicle_type, created_at)
   on public.profiles to authenticated;
-grant update (full_name) on public.profiles to authenticated;
+grant update (full_name, plate, vehicle_type) on public.profiles to authenticated;
 
 -- rides: read the network, write only rows RLS accepts (the owning driver).
 grant select, insert, update, delete on public.rides to authenticated;

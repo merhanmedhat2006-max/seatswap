@@ -82,6 +82,21 @@ String relativeMinutes(DateTime dt) {
   return T('بعد $h س $m د', 'in ${h}h ${m}m');
 }
 
+String vehicleLabel(String type) {
+  switch (type) {
+    case 'microbus':
+      return T('ميكروباص', 'Microbus');
+    case 'bus':
+      return T('أتوبيس', 'Bus');
+    case 'minibus':
+      return T('ميني باص', 'Minibus');
+    case 'van':
+      return T('فان', 'Van');
+    default:
+      return type;
+  }
+}
+
 String km(double value) {
   final v = value.toStringAsFixed(1);
   return T('$v كم', '$v km');

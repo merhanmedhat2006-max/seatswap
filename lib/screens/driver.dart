@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -79,7 +80,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
         onRefresh: _load,
         color: C.cyan,
         child: _loading
-            ? const Center(child: CircularProgressIndicator(color: C.cyan))
+            ? const ListSkeleton(count: 3)
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                 children: <Widget>[
@@ -142,7 +143,9 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          Text('${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}',
+          Text(
+              '${dateTimeLabel(ride.departAt)} · ${ride.kindLabel}'
+              '${ride.plate.isEmpty ? '' : ' · ${ride.plate}'}',
               style: const TextStyle(fontSize: 11.5, color: C.muted)),
           const SizedBox(height: 12),
           ClipRRect(
@@ -398,6 +401,18 @@ class _NewRideSheetState extends State<NewRideSheet> {
   final TextEditingController _seats = TextEditingController(text: '14');
   String _kind = 'microbus';
   DateTime _departAt = DateTime.now().add(const Duration(hours: 2));
+
+  @override
+  void initState() {
+    super.initState();
+    // The plate and the vehicle type live on the driver, so a ride he posts
+    // inherits them instead of asking again.
+    final Profile me = widget.repo.profile;
+    if (me.plate.isNotEmpty) _plate.text = me.plate;
+    if (me.vehicleType == 'bus' || me.vehicleType == 'microbus') {
+      _kind = me.vehicleType;
+    }
+  }
   bool _busy = false;
   String? _error;
 
@@ -435,8 +450,14 @@ class _NewRideSheetState extends State<NewRideSheet> {
   Future<void> _submit() async {
     final double price = double.tryParse(_price.text.trim()) ?? 0;
     final int seats = int.tryParse(_seats.text.trim()) ?? 0;
+    if (_plate.text.trim().isEmpty) {
+      setState(() => _error = T(
+          'رقم اللوحة مطلوب. سجّله من صفحة حسابك الأول.',
+          'A plate number is required. Set it on your profile first.'));
+      return;
+    }
     if (_from.text.trim().isEmpty || _to.text.trim().isEmpty || seats <= 0) {
-      setState(() => _error = T('املأي الخط وعدد الكراسي', 'Fill the route and seat count'));
+      setState(() => _error = T('املأ الخط وعدد الكراسي', 'Fill the route and seat count'));
       return;
     }
     setState(() {

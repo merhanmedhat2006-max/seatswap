@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -19,6 +20,7 @@ class _CampusScreenState extends State<CampusScreen> {
   List<CampusTrip> _trips = <CampusTrip>[];
   bool _loading = true;
   String? _busyTrip;
+  bool _busyGoing = true;
 
   @override
   void initState() {
@@ -44,7 +46,10 @@ class _CampusScreenState extends State<CampusScreen> {
   }
 
   Future<void> _set(CampusTrip trip, bool going) async {
-    setState(() => _busyTrip = trip.id);
+    setState(() {
+      _busyTrip = trip.id;
+      _busyGoing = going;
+    });
     try {
       final AttendanceOutcome out = await widget.repo.setAttendance(trip.id, going);
       if (!mounted) return;
@@ -75,7 +80,7 @@ class _CampusScreenState extends State<CampusScreen> {
       onRefresh: _load,
       color: C.cyan,
       child: _loading
-          ? const Center(child: CircularProgressIndicator(color: C.cyan))
+          ? const ListSkeleton(count: 2)
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: <Widget>[
@@ -201,7 +206,13 @@ class _CampusScreenState extends State<CampusScreen> {
                     backgroundColor: going ? C.green : C.navy,
                     minimumSize: const Size.fromHeight(44),
                   ),
-                  child: Text(T('Going', 'Going')),
+                  child: busy && _busyGoing
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
+                      : Text(T('Going', 'Going')),
                 ),
               ),
               const SizedBox(width: 10),

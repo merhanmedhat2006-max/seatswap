@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../i18n.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -103,7 +104,7 @@ class _AdminScreenState extends State<AdminScreen> {
       onRefresh: _load,
       color: C.cyan,
       child: _loading
-          ? const Center(child: CircularProgressIndicator(color: C.cyan))
+          ? const ListSkeleton(count: 4)
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: <Widget>[

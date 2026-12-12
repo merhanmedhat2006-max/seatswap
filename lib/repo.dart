@@ -30,6 +30,8 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> refreshProfile();
 
+  Future<void> updateVehicle(String plate, String vehicleType);
+
   Future<BookResult> book(String rideId);
 
   Future<CancelOutcome> cancel(String bookingId);
@@ -102,7 +104,7 @@ class SupabaseRepo extends SeatRepo {
   Profile get profile => _me;
 
   static const String rideSelect =
-      '*, driver:profiles(full_name, rating_sum, rating_count, verified)';
+      '*, driver:profiles(full_name, rating_sum, rating_count, verified, vehicle_type)';
 
   Future<void> reloadProfile() async {
     final Map<String, dynamic> row =
@@ -228,6 +230,15 @@ class SupabaseRepo extends SeatRepo {
 
   @override
   Future<void> refreshProfile() => reloadProfile();
+
+  @override
+  Future<void> updateVehicle(String plate, String vehicleType) async {
+    await client.from('profiles').update(<String, dynamic>{
+      'plate': plate,
+      'vehicle_type': vehicleType,
+    }).eq('id', _me.id);
+    await reloadProfile();
+  }
 
   @override
   Future<BookResult> book(String rideId) async {
@@ -427,6 +438,10 @@ class DemoRepo extends SeatRepo {
     ratingCount: 10,
     lat: 30.1361,
     lng: 31.6125,
+    licencePath: 'demo/licence.jpg',
+    licenceStatus: 'approved',
+    plate: 'س ط ب ٣٤٧٢',
+    vehicleType: 'microbus',
   );
 
   final List<Ride> _rides = <Ride>[];
@@ -655,6 +670,26 @@ class DemoRepo extends SeatRepo {
 
   @override
   Future<void> refreshProfile() async {}
+
+  @override
+  Future<void> updateVehicle(String plate, String vehicleType) async {
+    _driver = Profile(
+      id: _driver.id,
+      fullName: _driver.fullName,
+      role: _driver.role,
+      phone: _driver.phone,
+      commitmentScore: _driver.commitmentScore,
+      ratingSum: _driver.ratingSum,
+      ratingCount: _driver.ratingCount,
+      lat: _driver.lat,
+      lng: _driver.lng,
+      licencePath: _driver.licencePath,
+      licenceStatus: _driver.licenceStatus,
+      plate: plate,
+      vehicleType: vehicleType,
+    );
+    notifyListeners();
+  }
 
   @override
   Future<BookResult> book(String rideId) async {

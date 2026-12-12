@@ -6,15 +6,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
 import 'i18n.dart';
+import 'location.dart';
 import 'models.dart';
 import 'repo.dart';
 import 'screens/auth.dart';
-import 'screens/setup_screen.dart';
 import 'screens/shells.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-enum Boot { loading, setup, ready, demo }
+enum Boot { loading, configMissing, ready, demo }
 
 /// Holds where the app is in its boot sequence and the live/demo backend.
 class Session extends ChangeNotifier {
@@ -26,7 +26,7 @@ class Session extends ChangeNotifier {
   Future<void> init() async {
     await AppConfig.load();
     if (!AppConfig.hasCredentials) {
-      boot = Boot.setup;
+      boot = Boot.configMissing;
       notifyListeners();
       return;
     }
@@ -42,18 +42,10 @@ class Session extends ChangeNotifier {
       boot = Boot.ready;
       error = null;
     } catch (e) {
-      boot = Boot.setup;
-      error = T('مش قادر أتصل بإعدادات Supabase: $e',
-          'Could not start Supabase with these settings: $e');
+      boot = Boot.configMissing;
+      error = '$e';
     }
     notifyListeners();
-  }
-
-  Future<void> connect(String url, String key) async {
-    await AppConfig.save(url, key);
-    boot = Boot.loading;
-    notifyListeners();
-    await _connect();
   }
 
   void startDemo() {
@@ -64,12 +56,7 @@ class Session extends ChangeNotifier {
 
   void exitDemo() {
     demoRepo = null;
-    boot = AppConfig.hasCredentials ? Boot.ready : Boot.setup;
-    notifyListeners();
-  }
-
-  void openSettings() {
-    boot = Boot.setup;
+    boot = AppConfig.hasCredentials ? Boot.ready : Boot.configMissing;
     notifyListeners();
   }
 }
@@ -92,6 +79,7 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
   void initState() {
     super.initState();
     _session.init();
+    locationService.init();
   }
 
   @override
@@ -104,23 +92,19 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
     switch (_session.boot) {
       case Boot.loading:
         return const SplashScreen();
-      case Boot.setup:
-        return SetupScreen(
-          onDemo: _session.startDemo,
-          onConnect: _session.connect,
-          error: _session.error,
-        );
+      case Boot.configMissing:
+        return ConfigMissingScreen(onDemo: _session.startDemo);
       case Boot.demo:
         return DemoShell(onExit: _session.exitDemo);
       case Boot.ready:
-        return AuthGate(onOpenSettings: _session.openSettings);
+        return AuthGate(onDemo: _session.startDemo);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[_session, settings]),
+      animation: Listenable.merge(<Listenable>[_session, settings, locationService]),
       builder: (BuildContext context, Widget? child) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
@@ -180,10 +164,50 @@ class SplashScreen extends StatelessWidget {
 
 /// Sends the user to the sign-in / sign-up screens, or into the app once a
 /// profile is loaded.
-class AuthGate extends StatefulWidget {
-  const AuthGate({super.key, required this.onOpenSettings});
+/// Shown only if a build somehow ships without its server config. No inputs:
+/// there is nothing a user could type here.
+class ConfigMissingScreen extends StatelessWidget {
+  const ConfigMissingScreen({super.key, required this.onDemo});
 
-  final VoidCallback onOpenSettings;
+  final VoidCallback onDemo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const LogoEmblem(size: 84),
+              const SizedBox(height: 12),
+              const Wordmark(size: 26),
+              const SizedBox(height: 20),
+              Text(
+                T('النسخة دي مش متظبطة على السيرفر، فمفيش تسجيل دخول.',
+                    'This build has no server configuration, so sign-in is unavailable.'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13.5, color: C.muted, height: 1.6),
+              ),
+              const SizedBox(height: 18),
+              TextButton.icon(
+                onPressed: onDemo,
+                icon: const Icon(Icons.science_outlined, size: 16),
+                label: Text(T('تجربة الوضع التجريبي', 'Open demo mode')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key, required this.onDemo});
+
+  final VoidCallback onDemo;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -237,11 +261,24 @@ class _AuthGateState extends State<AuthGate> {
       }
       final Profile me = Profile.fromMap(Map<String, dynamic>.from(row));
       if (!mounted) return;
+      final SupabaseRepo repo = SupabaseRepo(client, me);
       setState(() {
-        _repo = SupabaseRepo(client, me);
+        _repo = repo;
         _loading = false;
         _error = null;
       });
+      // A driver who signed up with a plate keeps it: copy it from the sign-up
+      // metadata the first time the profile has none.
+      if (me.isDriver && me.plate.isEmpty) {
+        final Map<String, dynamic> meta = client.auth.currentUser?.userMetadata ?? <String, dynamic>{};
+        final String plate = (meta['plate'] ?? '').toString().trim();
+        final String type = (meta['vehicle_type'] ?? '').toString().trim();
+        if (plate.isNotEmpty) {
+          try {
+            await repo.updateVehicle(plate, type.isEmpty ? 'microbus' : type);
+          } catch (_) {}
+        }
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -286,7 +323,9 @@ class _AuthGateState extends State<AuthGate> {
       );
     }
     final SeatRepo? repo = _repo;
-    if (repo == null) return AuthScreen(onOpenSettings: widget.onOpenSettings);
+    if (repo == null) {
+      return AuthScreen(onDemo: widget.onDemo);
+    }
     if (repo.profile.isAdmin) {
       return AdminShell(repo: repo, onSignOut: () => repo.signOut());
     }

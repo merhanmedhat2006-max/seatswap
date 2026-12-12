@@ -38,6 +38,8 @@ if "android.permission.INTERNET" not in xml:
         '\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>'
         '\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"'
         '\n        android:maxSdkVersion="32"/>'
+        '\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>'
+        '\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>'
     )
     idx = xml.find(">")
     xml = xml[: idx + 1] + permissions + xml[idx + 1 :]

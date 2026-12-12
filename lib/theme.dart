@@ -16,6 +16,40 @@ class C {
   static const Color card = Colors.white;
 }
 
+/// One transition everywhere: the new page fades in while it settles from a
+/// hair smaller, the page underneath dips slightly. Direction-agnostic, so it
+/// reads correctly in Arabic RTL and English alike.
+class SeatSwapPageTransition extends PageTransitionsBuilder {
+  const SeatSwapPageTransition();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.of(context).disableAnimations) return child;
+    final Animation<double> enter = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.12, 1, curve: Curves.easeOutCubic),
+    );
+    final Animation<double> scale = Tween<double>(begin: 0.985, end: 1)
+        .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
+    final Animation<double> dip = Tween<double>(begin: 1, end: 0.94).animate(
+      CurvedAnimation(parent: secondaryAnimation, curve: Curves.easeInCubic),
+    );
+    return FadeTransition(
+      opacity: enter,
+      child: ScaleTransition(
+        scale: scale,
+        child: FadeTransition(opacity: dip, child: child),
+      ),
+    );
+  }
+}
+
 ThemeData buildTheme() {
   final ColorScheme scheme = ColorScheme.fromSeed(
     seedColor: C.navy,
@@ -25,6 +59,15 @@ ThemeData buildTheme() {
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: SeatSwapPageTransition(),
+        TargetPlatform.iOS: SeatSwapPageTransition(),
+        TargetPlatform.linux: SeatSwapPageTransition(),
+        TargetPlatform.macOS: SeatSwapPageTransition(),
+        TargetPlatform.windows: SeatSwapPageTransition(),
+      },
+    ),
     scaffoldBackgroundColor: C.bg,
     appBarTheme: const AppBarTheme(
       backgroundColor: C.bg,

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../i18n.dart';
+import '../location.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'map_picker.dart';
 
 class RiderHome extends StatefulWidget {
   const RiderHome({super.key, required this.repo, required this.onOpenRide});
@@ -21,14 +24,26 @@ class _RiderHomeState extends State<RiderHome> {
   bool _loading = true;
   String _query = '';
   String _kind = 'all';
-  double _maxKm = 10;
+  double _maxKm = 25;
   double _maxPrice = 200;
-  String _sort = 'time';
+  String _sort = 'distance';
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Ask once for the device fix; a refusal is handled in the UI.
+    if (!locationService.asked) {
+      locationService.asked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => locationService.useDevice());
+    }
+  }
+
+  Future<void> _openMap() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(builder: (_) => const MapPickerScreen()),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -53,7 +68,7 @@ class _RiderHomeState extends State<RiderHome> {
     final List<Ride> out = _rides.where((Ride r) {
       if (_kind != 'all' && r.kind != _kind) return false;
       if (r.price > _maxPrice) return false;
-      final double? d = r.distanceFrom(widget.repo.profile);
+      final double? d = r.distanceFromPoint(locationService.lat, locationService.lng);
       if (d != null && d > _maxKm) return false;
       if (q.isNotEmpty) {
         final String hay =
@@ -66,6 +81,12 @@ class _RiderHomeState extends State<RiderHome> {
       out.sort((Ride a, Ride b) => a.price.compareTo(b.price));
     } else if (_sort == 'seats') {
       out.sort((Ride a, Ride b) => b.seatsLeft.compareTo(a.seatsLeft));
+    } else if (_sort == 'distance') {
+      out.sort((Ride a, Ride b) {
+        final double da = a.distanceFromPoint(locationService.lat, locationService.lng) ?? 9999;
+        final double db = b.distanceFromPoint(locationService.lat, locationService.lng) ?? 9999;
+        return da.compareTo(db);
+      });
     } else {
       out.sort((Ride a, Ride b) => a.departAt.compareTo(b.departAt));
     }
@@ -101,9 +122,9 @@ class _RiderHomeState extends State<RiderHome> {
                         onPressed: () {
                           setSheet(() {
                             _kind = 'all';
-                            _maxKm = 10;
+                            _maxKm = 25;
                             _maxPrice = 200;
-                            _sort = 'time';
+                            _sort = 'distance';
                           });
                           setState(() {});
                         },
@@ -129,9 +150,9 @@ class _RiderHomeState extends State<RiderHome> {
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   Slider(
                     value: _maxKm,
-                    min: 0.5,
-                    max: 10,
-                    divisions: 19,
+                    min: 1,
+                    max: 50,
+                    divisions: 49,
                     activeColor: C.cyan,
                     label: '${_maxKm.toStringAsFixed(1)}',
                     onChanged: (double v) {
@@ -160,6 +181,7 @@ class _RiderHomeState extends State<RiderHome> {
                   Wrap(
                     spacing: 8,
                     children: <Widget>[
+                      _sortChip('distance', T('الأقرب ليك', 'Nearest'), setSheet),
                       _sortChip('time', T('الأقرب ميعاد', 'Soonest'), setSheet),
                       _sortChip('price', T('الأرخص', 'Cheapest'), setSheet),
                       _sortChip('seats', T('أكتر كراسي', 'Most seats'), setSheet),
@@ -254,7 +276,46 @@ class _RiderHomeState extends State<RiderHome> {
               ScoreBadge(score: me.commitmentScore),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          SsCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            onTap: _openMap,
+            child: Row(
+              children: <Widget>[
+                Icon(locationService.isReal ? Icons.my_location : Icons.place_outlined,
+                    size: 20, color: C.cyan),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        locationService.isReal
+                            ? T('موقعك: ${locationService.label}',
+                                'Your location: ${locationService.label}')
+                            : T('بنعرض المسافات من ${locationService.label}',
+                                'Distances are from ${locationService.label}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      if (locationService.permissionDenied)
+                        Text(
+                          T('مفيش إذن للموقع، تقدري تحدديه على الخريطة',
+                              'No location permission. Pick your spot on the map'),
+                          style: const TextStyle(fontSize: 11, color: C.amber),
+                        ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: _openMap,
+                  child: Text(T('تغيير', 'Change')),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           TextField(
             onChanged: (String v) => setState(() => _query = v),
             decoration: InputDecoration(
@@ -282,10 +343,7 @@ class _RiderHomeState extends State<RiderHome> {
           ),
           const SizedBox(height: 14),
           if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 60),
-              child: Center(child: CircularProgressIndicator(color: C.cyan)),
-            )
+            const RideListSkeleton()
           else if (rides.isEmpty)
             const EmptyState(
               icon: Icons.directions_bus_outlined,
@@ -297,7 +355,7 @@ class _RiderHomeState extends State<RiderHome> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: RideCard(
                     ride: r,
-                    me: me,
+                    distance: r.distanceFromPoint(locationService.lat, locationService.lng),
                     onTap: () => widget.onOpenRide(r),
                   ),
                 )),
@@ -308,10 +366,15 @@ class _RiderHomeState extends State<RiderHome> {
 }
 
 class RideCard extends StatelessWidget {
-  const RideCard({super.key, required this.ride, required this.me, required this.onTap});
+  const RideCard({
+    super.key,
+    required this.ride,
+    required this.distance,
+    required this.onTap,
+  });
 
   final Ride ride;
-  final Profile me;
+  final double? distance;
   final VoidCallback onTap;
 
   IconData get _icon {
@@ -322,7 +385,6 @@ class RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double? distance = ride.distanceFrom(me);
     return SsCard(
       onTap: onTap,
       child: Column(
@@ -352,7 +414,8 @@ class RideCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${ride.kindLabel} · ${ride.operatorName}',
+                      '${ride.kindLabel} · ${ride.operatorName}'
+                      '${ride.plate.isEmpty ? '' : ' · ${ride.plate}'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: C.muted),
@@ -376,7 +439,7 @@ class RideCard extends StatelessWidget {
                   ride.isFull ? T('ممتلئ', 'Full') : T('${ride.seatsLeft} فاضي', '${ride.seatsLeft} left')),
               if (distance != null) ...<Widget>[
                 const SizedBox(width: 12),
-                _mini(Icons.near_me_outlined, km(distance)),
+                _mini(Icons.near_me_outlined, km(distance!)),
               ],
             ],
           ),

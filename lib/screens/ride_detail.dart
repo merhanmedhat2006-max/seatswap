@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../i18n.dart';
+import '../location.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -98,11 +100,15 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final Ride ride = widget.ride;
-    final double? distance = ride.distanceFrom(widget.repo.profile);
+    final double? distance =
+        ride.distanceFromPoint(locationService.lat, locationService.lng);
     return Scaffold(
       appBar: AppBar(title: Text(T('تفاصيل الرحلة', 'Ride details'))),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: C.cyan))
+          ? const Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+              child: RideListSkeleton(count: 3),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: <Widget>[
@@ -246,6 +252,13 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                         value: ride.plate.isEmpty ? '—' : ride.plate,
                       ),
                       InfoRow(
+                        icon: Icons.directions_car_outlined,
+                        label: T('نوع العربية', 'Vehicle'),
+                        value: ride.driverVehicleType.isEmpty
+                            ? ride.kindLabel
+                            : vehicleLabel(ride.driverVehicleType),
+                      ),
+                      InfoRow(
                         icon: Icons.badge_outlined,
                         label: T('السواق', 'Driver'),
                         value: ride.driverName,
@@ -278,12 +291,20 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                 if (_booking == null)
                   FilledButton.icon(
                     onPressed: _busy || !ride.isOpen ? null : _book,
-                    icon: Icon(ride.isFull
-                        ? Icons.hourglass_bottom
-                        : Icons.event_seat_outlined),
-                    label: Text(ride.isFull
-                        ? T('انضم لقائمة الانتظار', 'Join the waitlist')
-                        : T('احجز كرسي', 'Book a seat')),
+                    icon: _busy
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: Colors.white))
+                        : Icon(ride.isFull
+                            ? Icons.hourglass_bottom
+                            : Icons.event_seat_outlined),
+                    label: Text(_busy
+                        ? T('بيتحجز...', 'Booking...')
+                        : ride.isFull
+                            ? T('انضم لقائمة الانتظار', 'Join the waitlist')
+                            : T('احجز كرسي', 'Book a seat')),
                   )
                 else
                   Column(
@@ -312,7 +333,12 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _cancel,
-                        icon: const Icon(Icons.close),
+                        icon: _busy
+                            ? const SizedBox(
+                                height: 16,
+                                width: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.close),
                         label: Text(T('إلغاء الحجز', 'Cancel booking')),
                       ),
                     ],

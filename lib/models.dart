@@ -57,6 +57,8 @@ class Profile {
     this.lng,
     this.licencePath = '',
     this.licenceStatus = '',
+    this.plate = '',
+    this.vehicleType = '',
   });
 
   final String id;
@@ -65,6 +67,8 @@ class Profile {
   final String phone;
   final String licencePath;
   final String licenceStatus; // '' | pending | approved | rejected
+  final String plate;
+  final String vehicleType; // microbus | bus | minibus | van
   final int commitmentScore;
   final int ratingSum;
   final int ratingCount;
@@ -98,6 +102,8 @@ class Profile {
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       licencePath: asStr(m['licence_path']),
       licenceStatus: asStr(m['licence_status']),
+      plate: asStr(m['plate']),
+      vehicleType: asStr(m['vehicle_type']),
     );
   }
 }
@@ -121,6 +127,7 @@ class Ride {
     this.driverRating = 0,
     this.driverRatingCount = 0,
     this.driverVerified = false,
+    this.driverVehicleType = '',
     this.lat,
     this.lng,
     this.waitlistCount = 0,
@@ -142,6 +149,7 @@ class Ride {
   final String operatorName;
   final double driverRating;
   final int driverRatingCount;
+  final String driverVehicleType;
   final bool driverVerified;
   final double? lat;
   final double? lng;
@@ -158,6 +166,13 @@ class Ride {
       : kind == 'bus'
           ? 'أتوبيس'
           : 'باص الجامعة';
+
+  double? distanceFromPoint(double? userLat, double? userLng) {
+    if (lat == null || lng == null || userLat == null || userLng == null) {
+      return null;
+    }
+    return haversineKm(userLat, userLng, lat!, lng!);
+  }
 
   double? distanceFrom(Profile? me) {
     if (lat == null || lng == null || me == null || me.lat == null || me.lng == null) {
@@ -185,6 +200,7 @@ class Ride {
       driverRating: driverRating,
       driverRatingCount: driverRatingCount,
       driverVerified: driverVerified,
+      driverVehicleType: driverVehicleType,
       lat: lat,
       lng: lng,
       waitlistCount: waitlistCount ?? this.waitlistCount,
@@ -212,6 +228,7 @@ class Ride {
       driverRating: ratingCount == 0 ? 0 : asInt(driver['rating_sum']) / ratingCount,
       driverRatingCount: ratingCount,
       driverVerified: driver['verified'] == true,
+      driverVehicleType: asStr(driver['vehicle_type']),
       lat: m['lat'] == null ? null : asDouble(m['lat']),
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       waitlistCount: asInt(m['waitlist_count']),

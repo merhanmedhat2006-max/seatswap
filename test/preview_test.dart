@@ -25,7 +25,7 @@ void main() {
   final bool haveFonts =
       File(arabicFont).existsSync() && File(iconFont).existsSync();
 
-  testWidgets('preview: setup screen', (WidgetTester tester) async {
+  testWidgets('preview: config missing screen', (WidgetTester tester) async {
     await _load('Roboto', arabicFont);
     await _load('MaterialIcons', iconFont);
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -45,10 +45,7 @@ void main() {
     tester.view.devicePixelRatio = 2.6;
     await tester.pumpWidget(const SeatSwapApp());
     await tester.pumpAndSettle();
-    final Finder demo = find.text('تجربة الوضع التجريبي');
-    await tester.scrollUntilVisible(demo, 250,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(demo);
+    await tester.tap(find.text('تجربة الوضع التجريبي'));
     await tester.pumpAndSettle();
     await expectLater(find.byType(SeatSwapApp),
         matchesGoldenFile(Uri.file('/downloads/ui-preview/02-rider-home.png')));
@@ -63,10 +60,7 @@ void main() {
     tester.view.devicePixelRatio = 2.6;
     await tester.pumpWidget(const SeatSwapApp());
     await tester.pumpAndSettle();
-    final Finder demo = find.text('تجربة الوضع التجريبي');
-    await tester.scrollUntilVisible(demo, 250,
-        scrollable: find.byType(Scrollable).first);
-    await tester.tap(demo);
+    await tester.tap(find.text('تجربة الوضع التجريبي'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.switch_account_outlined));
     await tester.pumpAndSettle();
@@ -74,5 +68,43 @@ void main() {
     await tester.pumpAndSettle();
     await expectLater(find.byType(SeatSwapApp),
         matchesGoldenFile(Uri.file('/downloads/ui-preview/03-driver.png')));
+  }, skip: !haveFonts);
+
+  testWidgets('preview: rider profile', (WidgetTester tester) async {
+    await _load('Roboto', arabicFont);
+    await _load('FlutterTest', arabicFont);
+    await _load('MaterialIcons', iconFont);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1080, 2100);
+    tester.view.devicePixelRatio = 2.6;
+    await tester.pumpWidget(const SeatSwapApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تجربة الوضع التجريبي'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حسابي'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(SeatSwapApp),
+        matchesGoldenFile(Uri.file('/downloads/ui-preview/04-rider-profile.png')));
+  }, skip: !haveFonts);
+
+  testWidgets('preview: driver profile', (WidgetTester tester) async {
+    await _load('Roboto', arabicFont);
+    await _load('FlutterTest', arabicFont);
+    await _load('MaterialIcons', iconFont);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(1080, 2100);
+    tester.view.devicePixelRatio = 2.6;
+    await tester.pumpWidget(const SeatSwapApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تجربة الوضع التجريبي'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.switch_account_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('واجهة السائق').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حسابي'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(SeatSwapApp),
+        matchesGoldenFile(Uri.file('/downloads/ui-preview/05-driver-profile.png')));
   }, skip: !haveFonts);
 }

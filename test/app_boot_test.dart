@@ -8,28 +8,20 @@ Future<void> _openDemo(WidgetTester tester) async {
   await tester.pumpWidget(const SeatSwapApp());
   await tester.pumpAndSettle();
 
-  final Finder demo = find.text('تجربة الوضع التجريبي');
-  await tester.scrollUntilVisible(demo, 250,
-      scrollable: find.byType(Scrollable).first);
-  await tester.pumpAndSettle();
-  await tester.tap(demo);
+  await tester.tap(find.text('تجربة الوضع التجريبي'));
   await tester.pumpAndSettle();
 }
 
 void main() {
-  testWidgets('no config: shows the setup screen with the demo fallback',
+  testWidgets('no config: short error screen, no inputs, demo still reachable',
       (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await tester.pumpWidget(const SeatSwapApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('إعداد قاعدة البيانات'), findsOneWidget);
-    expect(find.text('رابط المشروع'), findsOneWidget);
-
-    final Finder demo = find.text('تجربة الوضع التجريبي');
-    await tester.scrollUntilVisible(demo, 250,
-        scrollable: find.byType(Scrollable).first);
-    expect(demo, findsOneWidget);
+    expect(find.textContaining('مفيش تسجيل دخول'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('تجربة الوضع التجريبي'), findsOneWidget);
   });
 
   testWidgets('demo mode renders the rider side with seeded rides',
