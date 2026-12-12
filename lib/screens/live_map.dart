@@ -130,6 +130,15 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
               theirs = p;
             }
           }
+          String? etaText;
+          if (mine != null && theirs != null) {
+            final double apart =
+                haversineKm(mine.lat, mine.lng, theirs.lat, theirs.lng);
+            final int mins = ((apart / 20.0) * 60).round().clamp(1, 999);
+            etaText = T(
+                'المسافة بينكم ${km(apart)} · تقدير الوصول ~$mins دقيقة (تقدير تقريبي: خط مستقيم على سرعة متوسطة 20 كم/س)',
+                '${km(apart)} apart · arrival in ~$mins min (rough estimate: straight line at 20 km/h average)');
+          }
           final LivePoint center = theirs ??
               mine ??
               LivePoint(
@@ -141,7 +150,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           if (_firstFix && snapshot.hasData) {
             _firstFix = false;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _map.move(LatLng(center.lat, center.lng), 14);
+              _map.move(LatLng(center.lat, center.lng), 15);
             });
           } else if (theirs != null && !_userMoved) {
             // Follow the other party as new positions arrive, so a rider watches
@@ -157,7 +166,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 mapController: _map,
                 options: MapOptions(
                   initialCenter: LatLng(center.lat, center.lng),
-                  initialZoom: 14,
+                  initialZoom: 15,
                   onPositionChanged: (MapCamera pos, bool gesture) {
                     if (gesture) _userMoved = true;
                   },
@@ -190,10 +199,14 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           width: 42,
                           height: 42,
                           child: _Pin(
-                            color: p.userId == me ? C.navy : C.cyan,
-                            icon: p.userId == me
-                                ? Icons.person
-                                : Icons.directions_bus_filled,
+                            // The icon says who is who without reading a name:
+                            // the driver is the car, every rider is a person.
+                            color: p.userId == widget.ride.driverId
+                                ? C.amber
+                                : (p.userId == me ? C.navy : C.cyan),
+                            icon: p.userId == widget.ride.driverId
+                                ? Icons.directions_car_filled
+                                : Icons.person,
                           ),
                         ),
                     ],
@@ -272,6 +285,31 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                             _tileKey++;
                           }),
                           child: Text(T('جرب تاني', 'Retry')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (etaText != null)
+                Positioned(
+                  bottom: 30,
+                  left: 12,
+                  right: 96,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.line),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.route_outlined, size: 16, color: C.navy),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(etaText,
+                              style: const TextStyle(fontSize: 11.5, color: C.ink)),
                         ),
                       ],
                     ),
