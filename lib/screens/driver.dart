@@ -4,6 +4,8 @@ import '../i18n.dart';
 import '../models.dart';
 import '../repo.dart';
 import '../skeletons.dart';
+import 'chat.dart';
+import 'live_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -300,6 +302,26 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => LiveRideMapScreen(
+                                    repo: widget.repo,
+                                    ride: widget.ride,
+                                    counterpartName: T('الراكب', 'the rider'),
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.map_outlined, size: 18),
+                              label: Text(T('الخريطة', 'Live map')),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -351,8 +373,28 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                             '${b.pickedUp ? ' · ${T('صعد', 'picked up')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),
+                  if (b.paymentMethod.isNotEmpty)
+                    Text(
+                      '${paymentLabel(b)} · ${paymentStatusLabel(b)}',
+                      style: const TextStyle(fontSize: 10.5, color: C.amber),
+                    ),
                 ],
               ),
+            ),
+            IconButton(
+              tooltip: T('محادثة', 'Chat'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RideChatScreen(
+                    repo: widget.repo,
+                    bookingId: b.id,
+                    counterpartName:
+                        b.riderName.isEmpty ? T('الراكب', 'the rider') : b.riderName,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.chat_bubble_outline,
+                  size: 20, color: C.navy),
             ),
             if (canAct && !b.pickedUp)
               IconButton(

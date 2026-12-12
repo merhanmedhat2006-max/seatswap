@@ -189,6 +189,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                 style: const TextStyle(fontSize: 12, color: C.muted),
                               ),
                             const SizedBox(height: 8),
+                            if (b.paymentMethod.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(
+                                  children: <Widget>[
+                                    const Icon(Icons.payments_outlined,
+                                        size: 15, color: C.muted),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${paymentLabel(b)} · ${paymentStatusLabel(b)}',
+                                      style: const TextStyle(
+                                          fontSize: 11.5, color: C.muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             Row(
                               children: <Widget>[
                                 if (b.seatNo != null)

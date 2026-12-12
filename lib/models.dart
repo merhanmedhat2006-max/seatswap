@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'i18n.dart';
+
 double asDouble(dynamic v, [double fallback = 0]) {
   if (v == null) return fallback;
   if (v is num) return v.toDouble();
@@ -248,6 +250,9 @@ class Booking {
     this.rated = false,
     this.pickedUp = false,
     this.ride,
+    this.paymentMethod = '',
+    this.paymentStatus = 'pending',
+    this.amount = 0,
   });
 
   final String id;
@@ -260,6 +265,9 @@ class Booking {
   final bool rated;
   final bool pickedUp;
   final Ride? ride;
+  final String paymentMethod; // '' | cash | wallet | card
+  final String paymentStatus; // pending | paid | not_connected
+  final double amount;
 
   bool get isActive => status == 'confirmed' || status == 'waitlisted';
 
@@ -293,6 +301,9 @@ class Booking {
       riderName: asStr(rider['full_name'], asStr(m['rider_name'])),
       rated: m['rated'] == true,
       pickedUp: m['picked_up'] == true,
+      paymentMethod: asStr(m['payment_method']),
+      paymentStatus: asStr(m['payment_status'], 'pending'),
+      amount: asDouble(m['amount']),
       ride: rideRaw is Map ? Ride.fromMap(asMap(rideRaw)) : null,
     );
   }
@@ -377,4 +388,79 @@ class AttendanceOutcome {
   final int going;
   final int waitlisted;
   final int? myPosition;
+}
+
+class ChatMessage {
+  ChatMessage({
+    required this.id,
+    required this.rideId,
+    required this.senderId,
+    required this.body,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String rideId;
+  final String senderId;
+  final String body;
+  final DateTime createdAt;
+
+  factory ChatMessage.fromMap(Map<String, dynamic> m) {
+    return ChatMessage(
+      id: asStr(m['id']),
+      rideId: asStr(m['ride_id']),
+      senderId: asStr(m['sender_id']),
+      body: asStr(m['body']),
+      createdAt: asDate(m['created_at'], DateTime.now()),
+    );
+  }
+}
+
+class LivePoint {
+  LivePoint({
+    required this.userId,
+    required this.lat,
+    required this.lng,
+    required this.updatedAt,
+  });
+
+  final String userId;
+  final double lat;
+  final double lng;
+  final DateTime updatedAt;
+
+  bool get isFresh => DateTime.now().difference(updatedAt) < const Duration(minutes: 2);
+
+  factory LivePoint.fromMap(Map<String, dynamic> m) {
+    return LivePoint(
+      userId: asStr(m['user_id']),
+      lat: asDouble(m['lat']),
+      lng: asDouble(m['lng']),
+      updatedAt: asDate(m['updated_at'], DateTime.now()),
+    );
+  }
+}
+
+String paymentLabel(Booking b) {
+  switch (b.paymentMethod) {
+    case 'cash':
+      return T('كاش عند الصعود', 'Cash on boarding');
+    case 'wallet':
+      return T('محفظة التطبيق', 'Wallet');
+    case 'card':
+      return T('بطاقة بنكية', 'Bank card');
+    default:
+      return T('مفيش', 'None');
+  }
+}
+
+String paymentStatusLabel(Booking b) {
+  switch (b.paymentStatus) {
+    case 'paid':
+      return T('مدفوع', 'Paid');
+    case 'not_connected':
+      return T('البوابة مش متوصلة', 'Gateway not connected');
+    default:
+      return T('مستني تأكيد', 'Waiting for confirmation');
+  }
 }

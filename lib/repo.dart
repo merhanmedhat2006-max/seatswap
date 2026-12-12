@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,16 @@ abstract class SeatRepo extends ChangeNotifier {
   Future<void> refreshProfile();
 
   Future<void> updateVehicle(String plate, String vehicleType);
+
+  Stream<List<ChatMessage>> messages(String bookingId);
+
+  Future<void> sendMessage(String bookingId, String body);
+
+  Stream<List<LivePoint>> locations(String rideId);
+
+  Future<void> pushLocation(String rideId, double lat, double lng);
+
+  Future<void> setPayment(String bookingId, String method);
 
   Future<BookResult> book(String rideId);
 
@@ -399,6 +410,51 @@ class SupabaseRepo extends SeatRepo {
       waitlisted: asInt(res['waitlisted']),
       myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
     );
+  }
+
+  @override
+  Stream<List<ChatMessage>> messages(String bookingId) {
+    return client
+        .from('ride_messages')
+        .stream(primaryKey: <String>['id'])
+        .eq('booking_id', bookingId)
+        .order('created_at')
+        .map((List<Map<String, dynamic>> rows) =>
+            rows.map(ChatMessage.fromMap).toList());
+  }
+
+  @override
+  Future<void> sendMessage(String bookingId, String body) async {
+    await client.from('ride_messages').insert(<String, dynamic>{
+      'booking_id': bookingId,
+      'sender_id': _me.id,
+      'body': body.trim(),
+    });
+  }
+
+  @override
+  Stream<List<LivePoint>> locations(String rideId) {
+    return client
+        .from('ride_locations')
+        .stream(primaryKey: <String>['ride_id', 'user_id'])
+        .eq('ride_id', rideId)
+        .map((List<Map<String, dynamic>> rows) =>
+            rows.map(LivePoint.fromMap).toList());
+  }
+
+  @override
+  Future<void> pushLocation(String rideId, double lat, double lng) async {
+    // The RPC keeps this working after a row has gone stale, and the server
+    // stamps updated_at.
+    await client.rpc('push_location',
+        params: <String, dynamic>{'p_ride_id': rideId, 'p_lat': lat, 'p_lng': lng});
+  }
+
+  @override
+  Future<void> setPayment(String bookingId, String method) async {
+    await client.rpc('set_payment',
+        params: <String, dynamic>{'p_booking_id': bookingId, 'p_method': method});
+    notifyListeners();
   }
 
   @override
@@ -980,6 +1036,104 @@ class DemoRepo extends SeatRepo {
       waitlisted: waiting,
       myPosition: myIndex == 0 ? null : myIndex,
     );
+  }
+
+  final Map<String, List<ChatMessage>> _messages = <String, List<ChatMessage>>{};
+  final Map<String, List<LivePoint>> _locations = <String, List<LivePoint>>{};
+  final Map<String, StreamController<List<ChatMessage>>> _chatControllers =
+      <String, StreamController<List<ChatMessage>>>{};
+  final Map<String, StreamController<List<LivePoint>>> _locControllers =
+      <String, StreamController<List<LivePoint>>>{};
+
+  StreamController<List<ChatMessage>> _chatFor(String rideId) {
+    return _chatControllers.putIfAbsent(rideId, () {
+      final StreamController<List<ChatMessage>> c =
+          StreamController<List<ChatMessage>>.broadcast();
+      final List<ChatMessage> seed = _messages.putIfAbsent(rideId, () {
+        return <ChatMessage>[
+          ChatMessage(
+            id: 'msg-seed',
+            rideId: rideId,
+            senderId: 'demo-driver',
+            body: 'أنا على أول الشارع، هعدي عليك في الميعاد.',
+            createdAt: DateTime.now().subtract(const Duration(minutes: 4)),
+          ),
+        ];
+      });
+      c.add(seed);
+      return c;
+    });
+  }
+
+  StreamController<List<LivePoint>> _locFor(String rideId) {
+    return _locControllers.putIfAbsent(rideId, () {
+      final StreamController<List<LivePoint>> c =
+          StreamController<List<LivePoint>>.broadcast();
+      final List<LivePoint> seed = _locations.putIfAbsent(
+        rideId,
+        () => <LivePoint>[
+          LivePoint(
+            userId: 'demo-driver',
+            lat: 30.1402,
+            lng: 31.6170,
+            updatedAt: DateTime.now(),
+          ),
+        ],
+      );
+      c.add(seed);
+      return c;
+    });
+  }
+
+  @override
+  Stream<List<ChatMessage>> messages(String bookingId) => _chatFor(bookingId).stream;
+
+  @override
+  Future<void> sendMessage(String bookingId, String body) async {
+    final List<ChatMessage> list = _messages.putIfAbsent(bookingId, () => <ChatMessage>[]);
+    list.add(ChatMessage(
+      id: 'msg-${DateTime.now().microsecondsSinceEpoch}',
+      rideId: bookingId,
+      senderId: profile.id,
+      body: body.trim(),
+      createdAt: DateTime.now(),
+    ));
+    _chatFor(bookingId).add(List<ChatMessage>.from(list));
+    notifyListeners();
+  }
+
+  @override
+  Stream<List<LivePoint>> locations(String rideId) => _locFor(rideId).stream;
+
+  @override
+  Future<void> pushLocation(String rideId, double lat, double lng) async {
+    final List<LivePoint> list = _locations.putIfAbsent(rideId, () => <LivePoint>[]);
+    list.removeWhere((LivePoint p) => p.userId == profile.id);
+    list.add(LivePoint(
+        userId: profile.id, lat: lat, lng: lng, updatedAt: DateTime.now()));
+    _locFor(rideId).add(List<LivePoint>.from(list));
+  }
+
+  @override
+  Future<void> setPayment(String bookingId, String method) async {
+    final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
+    if (i < 0) return;
+    final Booking b = _bookings[i];
+    _bookings[i] = Booking(
+      id: b.id,
+      rideId: b.rideId,
+      riderId: b.riderId,
+      status: b.status,
+      createdAt: b.createdAt,
+      seatNo: b.seatNo,
+      riderName: b.riderName,
+      rated: b.rated,
+      pickedUp: b.pickedUp,
+      paymentMethod: method,
+      paymentStatus: method == 'card' ? 'not_connected' : 'pending',
+      amount: b.amount == 0 ? _rideById(b.rideId).price : b.amount,
+    );
+    notifyListeners();
   }
 
   @override

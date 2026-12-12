@@ -7,6 +7,9 @@ import '../repo.dart';
 import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'chat.dart';
+import 'live_map.dart';
+import 'payment_sheet.dart';
 
 class RideDetailScreen extends StatefulWidget {
   const RideDetailScreen({super.key, required this.repo, required this.ride});
@@ -66,6 +69,14 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                 'Ride is full, you are on the waitlist'),
       );
       await _load();
+      final Booking? booked = _booking;
+      if (res.status == 'confirmed' && booked != null && booked.paymentMethod.isEmpty && mounted) {
+        final String? method = await showPaymentSheet(context, widget.ride.price);
+        if (method != null) {
+          await widget.repo.setPayment(booked.id, method);
+          await _load();
+        }
+      }
     } catch (e) {
       if (mounted) toast(context, T('مش قادر أحجز: $e', 'Booking failed: $e'));
     } finally {
@@ -331,6 +342,70 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => RideChatScreen(
+                                    repo: widget.repo,
+                                    bookingId: _booking!.id,
+                                    counterpartName: ride.driverName,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                              label: Text(T('محادثة', 'Chat')),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => LiveRideMapScreen(
+                                    repo: widget.repo,
+                                    ride: ride,
+                                    counterpartName: ride.driverName,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(Icons.map_outlined, size: 18),
+                              label: Text(T('الخريطة', 'Live map')),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          const Icon(Icons.payments_outlined, size: 18, color: C.muted),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _booking!.paymentMethod.isEmpty
+                                  ? T('مفيش طريقة دفع متسجلة', 'No payment method recorded')
+                                  : T('${paymentLabel(_booking!)} · ${paymentStatusLabel(_booking!)}',
+                                      '${paymentLabel(_booking!)} · ${paymentStatusLabel(_booking!)}'),
+                              style: const TextStyle(fontSize: 12.5, color: C.muted),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () async {
+                                    final String? method =
+                                        await showPaymentSheet(context, ride.price);
+                                    if (method == null) return;
+                                    await widget.repo.setPayment(_booking!.id, method);
+                                    await _load();
+                                  },
+                            child: Text(T('تغيير', 'Change')),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _cancel,
                         icon: _busy
