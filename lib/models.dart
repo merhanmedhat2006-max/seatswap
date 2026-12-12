@@ -347,6 +347,24 @@ class Booking {
     }
   }
 
+  Booking copyWith({String? status, bool? pickedUp, bool? rated, String? paymentStatus}) {
+    return Booking(
+      id: id,
+      rideId: rideId,
+      riderId: riderId,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      seatNo: seatNo,
+      riderName: riderName,
+      rated: rated ?? this.rated,
+      pickedUp: pickedUp ?? this.pickedUp,
+      ride: ride,
+      paymentMethod: paymentMethod,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      amount: amount,
+    );
+  }
+
   factory Booking.fromMap(Map<String, dynamic> m) {
     final Map<String, dynamic> rider = asMap(m['rider']);
     final dynamic rideRaw = m['ride'];

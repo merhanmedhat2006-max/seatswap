@@ -78,6 +78,61 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
     if (created == true) await _load();
   }
 
+  /// Deletes a ride for good, with its bookings, their chat threads, its live
+  /// locations and its ratings. The dialog says so before it happens.
+  Future<void> _deleteRide(Ride ride) async {
+    int live = 0;
+    try {
+      final List<Booking> rows = await widget.repo.rideBookings(ride.id);
+      live = rows
+          .where((Booking b) => b.status == 'confirmed' || b.status == 'waitlisted')
+          .length;
+    } catch (_) {
+      if (mounted) {
+        toast(context,
+            T('مش قادر أقرأ حجوزات الرحلة', 'Could not read the ride bookings'));
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    final bool? go = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('حذف الرحلة', 'Delete ride')),
+        content: Text(
+          live == 0
+              ? T('الرحلة هتتحذف خالص ومش هترجع. مفيش حجوزات عليها.',
+                  'The ride will be deleted for good and cannot be brought back. Nobody has booked it.')
+              : T('الرحلة هتتحذف خالص ومش هترجع، ومعاها $live حجز وكل محادثاتهم ومواقعهم وتقييماتهم.',
+                  'The ride will be deleted for good and cannot be brought back, together with $live booking(s), their chats, their live locations and their ratings.'),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(T('رجوع', 'Back')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: C.red),
+            child: Text(T('احذف نهائي', 'Delete for good')),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+
+    try {
+      await widget.repo.deleteRide(ride.id);
+      if (mounted) toast(context, T('الرحلة اتحذفت', 'Ride deleted'));
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        toast(context, T('فشل حذف الرحلة: $e', 'Could not delete the ride: $e'));
+      }
+    }
+  }
+
   Future<void> _setStatus(Ride ride, String status) async {
     try {
       await widget.repo.setRideStatus(ride.id, status);
@@ -146,6 +201,12 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
                 child: Text('${ride.fromLabel} ← ${ride.toLabel}',
                     style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
               ),
+              if (ride.status != 'cancelled' && ride.status != 'arrived')
+                IconButton(
+                  tooltip: T('حذف الرحلة', 'Delete ride'),
+                  onPressed: () => _deleteRide(ride),
+                  icon: const Icon(Icons.delete_outline, size: 20, color: C.red),
+                ),
               Pill(
                 text: ride.status == 'scheduled'
                     ? T('مجدولة', 'Scheduled')
