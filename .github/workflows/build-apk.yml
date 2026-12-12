@@ -1,8 +1,10 @@
 name: Build SeatSwap APK
 
+# Dispatch only. A push also used to trigger this workflow, so every publish
+# started two builds of the same commit and they competed for the same Maven
+# artifacts (one hit HTTP 429 and failed). The build is started explicitly by
+# the publisher instead.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
