@@ -85,6 +85,137 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
     if (created == true) await _load();
   }
 
+  String _editMessage(String reason) {
+    switch (reason) {
+      case 'seats_below_booked':
+        return T('الكراسي أقل من الحجوزات الموجودة، زوّد العدد',
+            'That is fewer seats than the bookings you already have');
+      case 'seats_invalid':
+        return T('عدد الكراسي لازم يكون ١ على الأقل', 'Seats must be at least 1');
+      case 'price_invalid':
+        return T('السعر مش صح', 'That fare is not valid');
+      case 'depart_in_past':
+        return T('الميعاد لازم يكون في المستقبل', 'The departure must be in the future');
+      case 'ride_not_editable':
+        return T('الرحلة دي مش قابلة للتعديل دلوقتي',
+            'This ride can no longer be edited');
+      default:
+        return T('التعديل متمش', 'The change was not saved');
+    }
+  }
+
+  Future<void> _editRide(Ride ride) async {
+    final TextEditingController seats =
+        TextEditingController(text: '${ride.seatsTotal}');
+    final TextEditingController price =
+        TextEditingController(text: ride.price.toStringAsFixed(0));
+    DateTime when = ride.departAt;
+
+    final bool? save = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (BuildContext context) => StatefulBuilder(
+        builder: (BuildContext context, void Function(void Function()) setSheet) =>
+            Padding(
+          padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 18,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(T('تعديل الرحلة', 'Edit ride'),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                T('محجوز ${ride.seatsTaken} كرسي، مينفعش تقل عن كده.',
+                    '${ride.seatsTaken} seat(s) booked, the total cannot go below that.'),
+                style: const TextStyle(fontSize: 11.5, color: C.muted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: seats,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: T('عدد الكراسي', 'Total seats')),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: price,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: T('السعر (جنيه)', 'Fare (EGP)')),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  const Icon(Icons.schedule, size: 18, color: C.muted),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(dateTimeLabel(when))),
+                  TextButton(
+                    onPressed: () async {
+                      final TimeOfDay? t = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay.fromDateTime(when),
+                      );
+                      if (t == null) return;
+                      setSheet(() {
+                        when = DateTime(
+                            when.year, when.month, when.day, t.hour, t.minute);
+                      });
+                    },
+                    child: Text(T('تغيير الوقت', 'Change time')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: Text(T('إلغاء', 'Cancel')),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).pop(true),
+                      child: Text(T('حفظ', 'Save')),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (save != true) return;
+
+    try {
+      final String? reason = await widget.repo.updateRide(
+        rideId: ride.id,
+        seatsTotal: int.tryParse(seats.text.trim()) ?? ride.seatsTotal,
+        price: double.tryParse(price.text.trim()) ?? ride.price,
+        departAt: when,
+      );
+      if (!mounted) return;
+      toast(
+          context,
+          reason == null
+              ? T('الرحلة اتعدلت', 'Ride updated')
+              : _editMessage(reason));
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, T('فشل التعديل: $e', 'Could not save: $e'));
+    }
+  }
+
   /// Cancels a ride. The ride keeps its row and shows as cancelled here; its
   /// bookings are cancelled with it, and riders stop seeing it at all.
   Future<void> _cancelRide(Ride ride) async {
@@ -215,6 +346,12 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
                 child: Text('${ride.fromLabel} ← ${ride.toLabel}',
                     style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
               ),
+              if (ride.status == 'scheduled' || ride.status == 'boarding')
+                IconButton(
+                  tooltip: T('تعديل الرحلة', 'Edit ride'),
+                  onPressed: () => _editRide(ride),
+                  icon: const Icon(Icons.edit_outlined, size: 20, color: C.navy),
+                ),
               if (ride.status != 'cancelled' && ride.status != 'arrived')
                 IconButton(
                   tooltip: T('إلغاء الرحلة', 'Cancel ride'),

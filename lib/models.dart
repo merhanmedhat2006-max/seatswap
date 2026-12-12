@@ -322,6 +322,7 @@ class Booking {
     this.ride,
     this.paymentMethod = '',
     this.paymentStatus = 'pending',
+    this.cancelReason = '',
     this.amount = 0,
   });
 
@@ -336,7 +337,8 @@ class Booking {
   final bool pickedUp;
   final Ride? ride;
   final String paymentMethod; // '' | cash | wallet | card
-  final String paymentStatus; // pending | paid | not_connected
+  final String paymentStatus;
+  final String cancelReason; // '' or 'seat_removed' // pending | paid | not_connected
   final double amount;
 
   bool get isActive => status == 'confirmed' || status == 'waitlisted';
@@ -372,6 +374,7 @@ class Booking {
       ride: ride,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus ?? this.paymentStatus,
+      cancelReason: cancelReason,
       amount: amount,
     );
   }
@@ -391,6 +394,7 @@ class Booking {
       pickedUp: m['picked_up'] == true,
       paymentMethod: asStr(m['payment_method']),
       paymentStatus: asStr(m['payment_status'], 'pending'),
+      cancelReason: asStr(m['cancel_reason']),
       amount: asDouble(m['amount']),
       ride: rideRaw is Map ? Ride.fromMap(asMap(rideRaw)) : null,
     );

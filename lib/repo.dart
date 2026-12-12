@@ -33,6 +33,16 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> setDocumentStatus(String driverId, String docType, String status);
 
+  /// Changes seats, fare and departure time on the caller's own ride, while it
+  /// is scheduled or boarding. Returns null on success, or the reason the
+  /// server gave ('seats_below_booked', 'ride_not_editable', ...).
+  Future<String?> updateRide({
+    required String rideId,
+    required int seatsTotal,
+    required double price,
+    required DateTime departAt,
+  });
+
   /// Stores the caller's profile picture and points the profile at it.
   Future<void> uploadAvatar(Uint8List bytes, String extension);
 
@@ -291,6 +301,38 @@ class SupabaseRepo extends SeatRepo {
       return await client.storage.from(bucket).createSignedUrl(path, 3600);
     } catch (_) {
       return null;
+    }
+  }
+
+  @override
+  Future<String?> updateRide({
+    required String rideId,
+    required int seatsTotal,
+    required double price,
+    required DateTime departAt,
+  }) async {
+    try {
+      final Map<String, dynamic> res = mapOf(await client.rpc('driver_update_ride',
+          params: <String, dynamic>{
+            'p_ride_id': rideId,
+            'p_seats_total': seatsTotal,
+            'p_price': price,
+            'p_depart_at': departAt.toUtc().toIso8601String(),
+          }));
+      return res['ok'] == true ? null : asStr(res['reason'], 'update_failed');
+    } catch (e) {
+      final String raw = e.toString();
+      for (final String reason in <String>[
+        'seats_below_booked',
+        'seats_invalid',
+        'price_invalid',
+        'depart_in_past',
+        'ride_not_editable',
+        'not_your_ride',
+      ]) {
+        if (raw.contains(reason)) return reason;
+      }
+      return 'update_failed';
     }
   }
 
@@ -887,6 +929,35 @@ class DemoRepo extends SeatRepo {
       vehicleStatus: docType == 'vehicle' ? status : null,
     );
     notifyListeners();
+  }
+
+  @override
+  Future<String?> updateRide({
+    required String rideId,
+    required int seatsTotal,
+    required double price,
+    required DateTime departAt,
+  }) async {
+    final Ride r = _rideById(rideId);
+    if (seatsTotal < r.seatsTaken) return 'seats_below_booked';
+    _replaceRide(Ride(
+      id: r.id,
+      kind: r.kind,
+      fromLabel: r.fromLabel,
+      toLabel: r.toLabel,
+      departAt: departAt,
+      price: price,
+      seatsTotal: seatsTotal,
+      seatsTaken: r.seatsTaken,
+      driverId: r.driverId,
+      driverName: r.driverName,
+      status: r.status,
+      stops: r.stops,
+      plate: r.plate,
+      operatorName: r.operatorName,
+    ));
+    notifyListeners();
+    return null;
   }
 
   @override
