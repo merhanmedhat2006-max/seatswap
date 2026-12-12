@@ -42,6 +42,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   /// alone, so the map never yanks itself away from what they are looking at.
   bool _userMoved = false;
   bool _tileError = false;
+  int _tileFailures = 0;
   bool _stopped = false;
   int _tileKey = 0;
 
@@ -183,7 +184,10 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                     userAgentPackageName: 'com.seatswap.seatswap',
                     maxZoom: 19,
                     errorTileCallback: (TileImage tile, Object error, StackTrace? st) {
-                      if (mounted && _tileError == null) {
+                      // A tile at the edge of coverage can fail on its own. Only
+                      // a run of failures means the map is not loading.
+                      _tileFailures += 1;
+                      if (mounted && !_tileError && _tileFailures >= 4) {
                         setState(() => _tileError = true);
                       }
                     },
@@ -213,83 +217,88 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   ),
                 ],
               ),
-              if (_pushError != null)
-                Positioned(
-                  top: 78,
-                  left: 12,
-                  right: 12,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: C.amber.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: C.amber),
-                    ),
-                    child: Text(_pushError!,
-                        style: const TextStyle(fontSize: 11.5, color: C.ink)),
-                  ),
-                ),
-              if (widget.repo.profile.role == 'driver' && _riders.isNotEmpty)
-                Positioned(
-                  top: _pushError == null ? 78 : 130,
-                  left: 12,
-                  right: 12,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: C.line),
-                    ),
-                    child: Text(
-                      _riders
-                                  .where((Booking b) => !_points
-                                      .any((LivePoint p) => p.userId == b.riderId))
+              // One column for every banner the map can raise: stacked, they
+              // cannot cover each other the way fixed offsets did.
+              Positioned(
+                top: 8,
+                left: 12,
+                right: 12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (_pushError != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: C.amber.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: C.amber),
+                        ),
+                        child: Text(_pushError!,
+                            style:
+                                const TextStyle(fontSize: 11.5, color: C.ink)),
+                      ),
+                    if (widget.repo.profile.role == 'driver' && _riders.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: C.line),
+                        ),
+                        child: Text(
+                          _riders
+                                  .where((Booking b) => !_points.any(
+                                      (LivePoint p) => p.userId == b.riderId))
                                   .isEmpty
-                              ? T('كل الركاب بيشاركوا موقعهم', 'Every rider is sharing their place')
+                              ? T('كل الركاب بيشاركوا موقعهم',
+                                  'Every rider is sharing their place')
                               : T(
                                   '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} راكب لسه مش شارك موقعه',
                                   '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} rider(s) have not shared their place yet'),
-                      style: const TextStyle(fontSize: 11.5, color: C.ink),
-                    ),
-                  ),
-                ),
-              if (_tileError)
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  right: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: C.amber),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        const Icon(Icons.map_outlined, size: 18, color: C.amber),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            T('الخريطة مش بتحمّل. جرب تاني أو افتح الرابط في تطبيق الخرايط.',
-                                'The map is not loading. Retry, or open the location in a maps app.'),
-                            style: const TextStyle(fontSize: 11.5, color: C.ink),
-                          ),
+                          style: const TextStyle(fontSize: 11.5, color: C.ink),
                         ),
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _tileError = false;
-                            _tileKey++;
-                          }),
-                          child: Text(T('جرب تاني', 'Retry')),
+                      ),
+                    if (_tileError)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: C.amber),
                         ),
-                      ],
-                    ),
-                  ),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(Icons.map_outlined,
+                                size: 18, color: C.amber),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                T('الخريطة مش بتحمّل. جرب تاني أو افتح الرابط في تطبيق الخرايط.',
+                                    'The map is not loading. Retry, or open the location in a maps app.'),
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: C.ink),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _tileError = false;
+                                _tileFailures = 0;
+                                _tileKey++;
+                              }),
+                              child: Text(T('جرب تاني', 'Retry')),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
+              ),
               if (etaText != null)
                 Positioned(
                   bottom: 30,
