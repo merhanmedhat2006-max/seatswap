@@ -163,13 +163,14 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   },
                 ),
                 children: <Widget>[
-                  // Carto's basemap: it answers plain browser and app requests
-                  // without the user-agent negotiation OSM's own tile server
-                  // applies, which is what left a blank canvas on her phone.
+                  // Esri's World Street Map: keyless raster tiles that answer
+                  // app requests directly. Verified from here: a Cairo tile at
+                  // zoom 12 comes back HTTP 200, image/jpeg, ~8.6 KB. Carto
+                  // needed an API key (its tiles came back stamped) and OSM's
+                  // own server answered with an empty placeholder here.
                   TileLayer(
                     urlTemplate:
-                        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-                    subdomains: const <String>['a', 'b', 'c', 'd'],
+                        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                     userAgentPackageName: 'com.seatswap.seatswap',
                     maxZoom: 19,
                     errorTileCallback: (TileImage tile, Object error, StackTrace? st) {
@@ -312,7 +313,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   color: Colors.white70,
-                  child: const Text('© OpenStreetMap · © CARTO',
+                  child: const Text('© Esri, HERE, Garmin, © OpenStreetMap',
                       style: TextStyle(fontSize: 10, color: C.muted)),
                 ),
               ),
