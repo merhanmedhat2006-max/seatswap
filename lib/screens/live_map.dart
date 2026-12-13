@@ -61,6 +61,13 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       _timer = Timer.periodic(const Duration(seconds: 15), (_) => _push());
     }
     _loadRiders();
+    // Landmarks are fetched straight away from the ride's own area: waiting for
+    // the first live position would leave the map bare for a ride where nobody
+    // is sharing yet.
+    _loadLabels(
+      widget.ride.lat ?? locationService.lat,
+      widget.ride.lng ?? locationService.lng,
+    );
   }
 
   @override
