@@ -485,7 +485,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                             children: <Widget>[
                               if (b.seatNo != null)
                                 Pill(
-                                  text: T('كرسي ${b.seatNo}', 'Seat ${b.seatNo}'),
+                                  text: b.seatCount > 1
+                                      ? T('${b.seatCount} مقاعد · كراسي ${b.seatsLabel}',
+                                          '${b.seatCount} seats · ${b.seatsLabel}')
+                                      : T('كرسي ${b.seatNo}', 'Seat ${b.seatNo}'),
                                   color: C.navy,
                                   icon: Icons.event_seat_outlined,
                                   small: true,
