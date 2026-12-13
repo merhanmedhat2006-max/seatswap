@@ -1601,8 +1601,15 @@ class DemoRepo extends SeatRepo {
     notifyListeners();
   }
 
+  /// The current list is replayed to every new listener: a map opened after the
+  /// seed was emitted still shows both markers, and someone who denied the
+  /// location permission still sees the other person.
   @override
-  Stream<List<LivePoint>> locations(String rideId) => _locFor(rideId).stream;
+  Stream<List<LivePoint>> locations(String rideId) async* {
+    final StreamController<List<LivePoint>> c = _locFor(rideId);
+    yield List<LivePoint>.from(_locations[rideId] ?? const <LivePoint>[]);
+    yield* c.stream;
+  }
 
   @override
   Future<void> resumeSharing(String rideId) async {
