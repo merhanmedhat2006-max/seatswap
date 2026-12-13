@@ -146,9 +146,11 @@ class PlaceFinder {
       if (title.isEmpty) continue;
       // A list article is not a place.
       if (title.startsWith('قائمة') || title.startsWith('List of')) continue;
+      // geosearch answers with flat lat/lon on each row (the nested
+      // "coordinates" object belongs to prop=coordinates, not to this list).
       final Map<String, dynamic>? coords = m['coordinates'] as Map<String, dynamic>?;
-      final double? plat = (coords?['lat'] as num?)?.toDouble();
-      final double? plng = (coords?['lon'] as num?)?.toDouble();
+      final double? plat = ((m['lat'] ?? coords?['lat']) as num?)?.toDouble();
+      final double? plng = ((m['lon'] ?? coords?['lon']) as num?)?.toDouble();
       if (plat == null || plng == null) continue;
       out.add(MapPlace(
         name: title,
