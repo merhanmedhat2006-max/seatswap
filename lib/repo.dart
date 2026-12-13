@@ -1236,9 +1236,18 @@ class DemoRepo extends SeatRepo {
               status: b.status,
               createdAt: b.createdAt,
               seatNo: b.seatNo,
+              seatCount: b.seatCount,
+              seatNumbers: b.seatNumbers,
               riderName: b.riderName,
               rated: b.rated,
               pickedUp: b.pickedUp,
+              pickupLabel: b.pickupLabel,
+              offrouteKm: b.offrouteKm,
+              surcharge: b.surcharge,
+              amount: b.amount,
+              paymentMethod: b.paymentMethod,
+              paymentStatus: b.paymentStatus,
+              cancelReason: b.cancelReason,
               ride: _rides.firstWhere((Ride r) => r.id == b.rideId),
             ))
         .toList()
@@ -1485,8 +1494,16 @@ class DemoRepo extends SeatRepo {
       status: 'cancelled',
       createdAt: booking.createdAt,
       seatNo: booking.seatNo,
+      seatCount: booking.seatCount,
+      seatNumbers: booking.seatNumbers,
       riderName: booking.riderName,
       rated: booking.rated,
+      pickupLabel: booking.pickupLabel,
+      offrouteKm: booking.offrouteKm,
+      surcharge: booking.surcharge,
+      amount: booking.amount,
+      paymentMethod: booking.paymentMethod,
+      paymentStatus: booking.paymentStatus,
     );
     String? promoted;
     int taken = ride.seatsTaken;
@@ -1555,8 +1572,16 @@ class DemoRepo extends SeatRepo {
         status: b.status,
         createdAt: b.createdAt,
         seatNo: b.seatNo,
+        seatCount: b.seatCount,
+        seatNumbers: b.seatNumbers,
         riderName: b.riderName,
         rated: true,
+        pickupLabel: b.pickupLabel,
+        offrouteKm: b.offrouteKm,
+        surcharge: b.surcharge,
+        amount: b.amount,
+        paymentMethod: b.paymentMethod,
+        paymentStatus: b.paymentStatus,
       );
     }
     _driver = Profile(
