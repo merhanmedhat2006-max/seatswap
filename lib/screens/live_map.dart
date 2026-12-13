@@ -218,9 +218,10 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 ],
               ),
               // One column for every banner the map can raise: stacked, they
-              // cannot cover each other the way fixed offsets did.
+              // cannot cover each other the way fixed offsets did. It starts
+              // below the app bar so the first banner is not hidden behind it.
               Positioned(
-                top: 8,
+                top: 64,
                 left: 12,
                 right: 12,
                 child: Column(
