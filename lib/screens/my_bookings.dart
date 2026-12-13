@@ -163,12 +163,31 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       }
     }
     if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
-    // The link opens the ride itself on the web, for whoever she sends it to.
-    text.writeln('');
-    text.writeln('${T('تابع الرحلة', 'Follow the ride')}: '
-        'https://merhanmedhat2006-max.github.io/seatswap/#r=${b.rideId}');
+    // She sees exactly what will go out before it goes: the share sheet opens
+    // only after she confirms the words.
+    final String body = text.toString().trim();
+    final bool? send = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(T('الرسالة اللي هتتبعت', 'The message you will send')),
+        content: SingleChildScrollView(
+          child: Text(body, style: const TextStyle(fontSize: 13, height: 1.5)),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(T('رجوع', 'Back')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(T('إرسال', 'Send')),
+          ),
+        ],
+      ),
+    );
+    if (send != true) return;
     try {
-      await SharePlus.instance.share(ShareParams(text: text.toString().trim()));
+      await SharePlus.instance.share(ShareParams(text: body));
     } catch (e) {
       if (mounted) {
         toast(context, friendly(e, fallback: T('مش قادر أفتح المشاركة', 'Could not open sharing')));
