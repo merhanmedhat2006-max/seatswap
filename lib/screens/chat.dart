@@ -4,6 +4,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../photos.dart';
 import '../repo.dart';
+import '../notify_system.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../errors.dart';
@@ -39,7 +40,16 @@ class _RideChatScreenState extends State<RideChatScreen> {
       widget.repo.messages(widget.bookingId);
 
   @override
+  void initState() {
+    super.initState();
+    // While this thread is on screen her messages are in front of her, so they
+    // do not also ring as notifications.
+    openChatBookingId = widget.bookingId;
+  }
+
+  @override
   void dispose() {
+    if (openChatBookingId == widget.bookingId) openChatBookingId = null;
     _input.dispose();
     super.dispose();
   }

@@ -40,6 +40,7 @@ if "android.permission.INTERNET" not in xml:
         '\n        android:maxSdkVersion="32"/>'
         '\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>'
         '\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>'
+        '\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>'
     )
     idx = xml.find(">")
     xml = xml[: idx + 1] + permissions + xml[idx + 1 :]
@@ -96,6 +97,28 @@ android {
 """
         app_gradle.write_text(gradle, encoding="utf-8")
         print("patched", app_gradle, "(release signing)")
+
+# --- core library desugaring ------------------------------------------------
+# flutter_local_notifications uses java.time, which needs desugaring on the
+# Android versions SeatSwap supports.
+if app_gradle.exists():
+    gradle = app_gradle.read_text(encoding="utf-8")
+    if "desugar_jdk_libs" not in gradle:
+        gradle += """
+
+// SeatSwap: flutter_local_notifications needs java.time desugared.
+android {
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+}
+"""
+        app_gradle.write_text(gradle, encoding="utf-8")
+        print("patched", app_gradle, "(desugaring)")
 
 # --- release lint -----------------------------------------------------------
 KOTLIN_BLOCK = """

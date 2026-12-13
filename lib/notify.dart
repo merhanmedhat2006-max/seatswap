@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'repo.dart';
+import 'notify_system.dart';
 import 'theme.dart';
 
 /// One thing that happened on a ride the user is part of. The list of these is
@@ -86,8 +87,48 @@ class NotifyHub extends ChangeNotifier {
     _msgSub = repo.allMyMessages().listen(_onMessages, onError: (_) {});
   }
 
+  /// Riders already seen on each of the driver's rides, so a new booking is a
+  /// new name rather than a re-read of the same list.
+  final Map<String, Set<String>> _driverBookings = <String, Set<String>>{};
+
+  Future<void> _primeDriver() async {
+    if (repo.profile.role != 'driver') return;
+    List<Ride> mine;
+    try {
+      mine = await repo.driverRides();
+    } catch (_) {
+      return;
+    }
+    for (final Ride ride in mine) {
+      if (ride.status != 'scheduled' && ride.status != 'boarding') continue;
+      List<Booking> rows;
+      try {
+        rows = await repo.rideBookings(ride.id);
+      } catch (_) {
+        continue;
+      }
+      final Set<String> seen =
+          _driverBookings.putIfAbsent(ride.id, () => <String>{});
+      final bool first = seen.isEmpty;
+      for (final Booking b in rows) {
+        if (b.status != 'confirmed') continue;
+        if (!seen.add(b.id)) continue;
+        if (first) continue; // the first read is the state, not news
+        _add(RideNotice(
+          rideId: ride.id,
+          bookingId: b.id,
+          kind: 'booking',
+          ar: 'حجز جديد على رحلتك: ${b.riderName.isEmpty ? 'راكب' : b.riderName}',
+          en: 'New booking on your ride: ${b.riderName.isEmpty ? 'a rider' : b.riderName}',
+          at: DateTime.now(),
+        ));
+      }
+    }
+  }
+
   Future<void> _prime() async {
     if (_disposed) return;
+    await _primeDriver();
     List<Booking> bookings;
     try {
       bookings = await repo.myBookings();
@@ -208,6 +249,25 @@ class NotifyHub extends ChangeNotifier {
     unread += 1;
     banner = n;
     if (!_disposed) notifyListeners();
+    _ring(n);
+  }
+
+  /// The same notice as a system notification, so it reaches her when the app
+  /// is not the thing she is looking at.
+  void _ring(RideNotice n) {
+    final String title = notificationTitleFor(n.kind);
+    final String body = settings.isArabic ? n.ar : n.en;
+    if (n.kind == 'message') {
+      final String bookingId = n.bookingId ?? '';
+      notifier.chat(
+        bookingId: bookingId.isEmpty ? n.rideId : bookingId,
+        rideId: n.rideId,
+        title: title,
+        body: body,
+      );
+      return;
+    }
+    notifier.ride(rideId: n.rideId, title: title, body: body);
   }
 
   void markAllRead() {

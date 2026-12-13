@@ -12,6 +12,7 @@ import 'repo.dart';
 import 'screens/auth.dart';
 import 'screens/shells.dart';
 import 'screens/public_track.dart';
+import 'notify_system.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'errors.dart';
@@ -83,6 +84,9 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
     super.initState();
     _session.init();
     locationService.init();
+    // Channels are created at boot; the permission itself is asked the first
+    // time something actually needs to ring.
+    notifier.init();
   }
 
   @override
@@ -119,6 +123,7 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
       animation: Listenable.merge(<Listenable>[_session, settings, locationService]),
       builder: (BuildContext context, Widget? child) {
         return MaterialApp(
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           title: 'SeatSwap',
           theme: buildTheme(),

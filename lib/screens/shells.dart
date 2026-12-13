@@ -5,10 +5,12 @@ import '../models.dart';
 import '../notify.dart';
 import '../repo.dart';
 import '../sharing.dart';
+import '../notify_system.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'admin.dart';
 import 'campus.dart';
+import 'chat.dart';
 import 'driver.dart';
 import 'my_bookings.dart';
 import 'profile.dart';
@@ -45,7 +47,29 @@ class _RiderShellState extends State<RiderShell> {
     // Sharing starts by itself: a booked rider shows on the driver's map
     // without opening any screen or tapping anything.
     sharingService.start(widget.repo);
+    // A tapped notification lands here: the thread for a message, this list for
+    // a ride status change.
+    activeRepo = widget.repo;
+    notifier.openChat = (NavigatorState nav, SeatRepo repo, String bookingId,
+        String rideId) {
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => RideChatScreen(
+          repo: repo,
+          bookingId: bookingId,
+          counterpartName: '',
+        ),
+      ));
+    };
+    notifier.openRides = (NavigatorState nav, SeatRepo repo) {
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => MyBookingsScreen(repo: repo),
+      ));
+    };
     _hub.start();
+    // One Arabic explanation, the first time she is in the app.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notifier.askWithExplanation(context);
+    });
   }
 
   @override
@@ -175,6 +199,25 @@ class _DriverShellState extends State<DriverShell> {
     // The driver's phone publishes for the whole active ride, from the moment
     // the ride goes active, with nothing to switch on.
     sharingService.start(widget.repo);
+    activeRepo = widget.repo;
+    notifier.openChat = (NavigatorState nav, SeatRepo repo, String bookingId,
+        String rideId) {
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => RideChatScreen(
+          repo: repo,
+          bookingId: bookingId,
+          counterpartName: '',
+        ),
+      ));
+    };
+    notifier.openRides = (NavigatorState nav, SeatRepo repo) {
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => DriverRidesScreen(repo: repo),
+      ));
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notifier.askWithExplanation(context);
+    });
   }
 
   @override
