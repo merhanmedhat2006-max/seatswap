@@ -26,6 +26,10 @@ alter table public.bookings add column if not exists offroute_km numeric(6, 2)
   not null default 0 check (offroute_km >= 0);
 alter table public.bookings add column if not exists surcharge numeric(10, 2)
   not null default 0 check (surcharge >= 0);
+-- True on every booking written by this flow. Rows that existed before 0012 keep
+-- false, so set_payment() can still fill their amount the way it always did.
+alter table public.bookings add column if not exists fare_locked boolean
+  not null default false;
 
 -- --------------------------------------------------------- the arithmetic ---
 -- The two numbers she set, in one place: on the route means within 500 m, and
@@ -125,6 +129,7 @@ begin
 
   -- The single authoritative total, whatever the caller sent.
   new.amount := coalesce(v_price, 0) + new.surcharge;
+  new.fare_locked := true;
   return new;
 end $$;
 
@@ -140,11 +145,16 @@ create or replace function public.bookings_lock_fare()
 returns trigger
 language plpgsql as $$
 begin
+  -- Only rows written by this flow are frozen. A booking made before 0012 has
+  -- no quote to protect and keeps taking payments the old way.
+  if not old.fare_locked then return new; end if;
   if new.amount is distinct from old.amount
      or new.offroute_km is distinct from old.offroute_km
      or new.surcharge is distinct from old.surcharge
      or new.pickup_lat is distinct from old.pickup_lat
-     or new.pickup_lng is distinct from old.pickup_lng then
+     or new.pickup_lng is distinct from old.pickup_lng
+     or new.pickup_label is distinct from old.pickup_label
+     or new.fare_locked is distinct from old.fare_locked then
     raise exception 'fare_is_fixed';
   end if;
   return new;
@@ -154,6 +164,49 @@ drop trigger if exists bookings_lock_fare on public.bookings;
 create trigger bookings_lock_fare
   before update on public.bookings
   for each row execute function public.bookings_lock_fare();
+
+-- --------------------------------------------------------------- the quote -
+-- What the rider is agreeing to, computed by the server so the preview and the
+-- booking cannot disagree.
+create or replace function public.quote_booking(
+  p_ride_id uuid,
+  p_pickup_lat double precision,
+  p_pickup_lng double precision
+)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_route jsonb;
+  v_price numeric;
+  v_off numeric := 0;
+  v_surcharge numeric := 0;
+  v_on_route boolean := true;
+begin
+  select r.route_line, r.price into v_route, v_price
+    from public.rides r where r.id = p_ride_id;
+  if not found then raise exception 'ride_not_found'; end if;
+
+  if v_route is not null and p_pickup_lat is not null and p_pickup_lng is not null then
+    v_off := coalesce(public.point_to_route_km(v_route, p_pickup_lat, p_pickup_lng), 0);
+    v_on_route := v_off <= public.pickup_tolerance_km();
+    v_off := greatest(0, v_off - public.pickup_tolerance_km());
+    v_surcharge := round(v_off * public.pickup_surcharge_per_km(), 2);
+  end if;
+
+  return jsonb_build_object(
+    'price', coalesce(v_price, 0),
+    'offroute_km', round(v_off, 2),
+    'surcharge', v_surcharge,
+    'total', coalesce(v_price, 0) + v_surcharge,
+    'on_route', v_on_route,
+    'tolerance_km', public.pickup_tolerance_km(),
+    'per_km', public.pickup_surcharge_per_km());
+end $$;
+
+revoke all on function public.quote_booking(uuid, double precision, double precision)
+  from public, anon;
+grant execute on function public.quote_booking(uuid, double precision, double precision)
+  to authenticated;
 
 -- ----------------------------------------------------- booking, with pickup -
 -- Same behaviour as before, with the pickup snapshot passed in. The old
@@ -165,7 +218,8 @@ create or replace function public.book_seat(
   p_ride_id uuid,
   p_pickup_lat double precision default null,
   p_pickup_lng double precision default null,
-  p_pickup_label text default null
+  p_pickup_label text default null,
+  p_expected_amount numeric default null
 )
 returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -175,6 +229,8 @@ declare
   v_booking public.bookings%rowtype;
   v_seat int;
   v_held int;
+  v_quote jsonb;
+  v_total numeric;
 begin
   if auth.uid() is null then raise exception 'not_authenticated'; end if;
 
@@ -198,6 +254,15 @@ begin
       'waitlisted_count', (select count(*) from public.bookings b
                             where b.ride_id = p_ride_id and b.status = 'waitlisted'),
       'my_position', public.my_waitlist_position(p_ride_id));
+  end if;
+
+  -- The rider agreed to a total. Recompute it the way the insert will, and
+  -- refuse rather than quietly record a different price.
+  v_quote := public.quote_booking(p_ride_id, p_pickup_lat, p_pickup_lng);
+  v_total := (v_quote ->> 'total')::numeric;
+  if p_expected_amount is not null
+     and round(p_expected_amount, 2) <> round(v_total, 2) then
+    raise exception 'fare_changed' using detail = v_total::text;
   end if;
 
   perform set_config('seatswap.server', 'on', true);
@@ -237,7 +302,7 @@ begin
     'my_position', public.my_waitlist_position(p_ride_id));
 end $$;
 
-revoke all on function public.book_seat(uuid, double precision, double precision, text)
+revoke all on function public.book_seat(uuid, double precision, double precision, text, numeric)
   from public, anon;
-grant execute on function public.book_seat(uuid, double precision, double precision, text)
+grant execute on function public.book_seat(uuid, double precision, double precision, text, numeric)
   to authenticated;
