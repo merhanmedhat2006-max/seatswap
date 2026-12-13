@@ -1174,9 +1174,11 @@ class DemoRepo extends SeatRepo {
       ),
     ]);
 
+    // The booking sits on the ride whose stored origin is the old placeholder,
+    // so the card and the share text have to resolve a real place for it.
     _bookings.add(Booking(
       id: 'bk-2',
-      rideId: 'ride-5',
+      rideId: 'ride-1',
       riderId: 'demo-rider',
       riderName: 'ميرهان مدحت',
       status: 'confirmed',
