@@ -1560,25 +1560,34 @@ class DemoRepo extends SeatRepo {
     return _locControllers.putIfAbsent(rideId, () {
       final StreamController<List<LivePoint>> c =
           StreamController<List<LivePoint>>.broadcast();
-      final List<LivePoint> seed = _locations.putIfAbsent(
-        rideId,
-        () => <LivePoint>[
+      // The demo stands in for two phones that are both sharing: the ride's
+      // driver, a booked rider, and this device itself, so whichever role is
+      // open the map shows two named markers and the route between them.
+      final List<LivePoint> seed = _locations.putIfAbsent(rideId, () {
+        final List<LivePoint> points = <LivePoint>[
           LivePoint(
             userId: 'demo-driver',
             lat: 30.1402,
             lng: 31.6170,
             updatedAt: DateTime.now(),
           ),
-          // A booked rider who is already sharing, so the demo shows what the
-          // real ride shows: two named markers and the route between them.
           LivePoint(
             userId: 'demo-rider',
             lat: 30.1476,
             lng: 31.6272,
             updatedAt: DateTime.now(),
           ),
-        ],
-      );
+        ];
+        if (!points.any((LivePoint p) => p.userId == profile.id)) {
+          points.add(LivePoint(
+            userId: profile.id,
+            lat: 30.1438,
+            lng: 31.6208,
+            updatedAt: DateTime.now(),
+          ));
+        }
+        return points;
+      });
       c.add(seed);
       return c;
     });
