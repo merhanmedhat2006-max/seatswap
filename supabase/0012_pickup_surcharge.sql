@@ -1,25 +1,26 @@
 -- 0012_pickup_surcharge.sql
 -- A microbus follows one route. A rider whose pickup sits on that route pays
--- the normal fare; a rider who asks to be picked up off the line pays for the
--- detour, and the amount is fixed when the booking is made, not recalculated
--- as the driver moves.
+-- the normal fare; a rider picked up off the line pays for the detour, and the
+-- fare is fixed the moment the booking is made.
 --
--- The rule lives here, on the server, so a phone cannot book itself a cheaper
--- fare: the route is the ride's own line, the pickup is the rider's own point,
--- and the surcharge is written by a trigger on insert.
+-- Three rules the server owns, not the app:
+--   1. The pickup point is passed into book_seat() as a snapshot. Nothing reads
+--      a location from the profile.
+--   2. The total is written in exactly one place: the booking insert. The client
+--      never supplies an amount.
+--   3. Once written, amount, offroute_km and surcharge cannot change.
 --
 -- Idempotent: safe to run again.
 
 -- ------------------------------------------------------------- the route ----
--- The line the microbus actually drives, origin -> stops -> destination, as
--- [lat, lng] pairs, plus its length. Filled by the app when the ride is created
--- or edited; null means the ride has no route yet and nobody is charged extra.
 alter table public.rides add column if not exists route_line jsonb;
 alter table public.rides add column if not exists route_km numeric(8, 2);
 
 -- ----------------------------------------------------------- the booking ----
--- off-route distance beyond the tolerance, and the money it added. Stored, not
--- derived, so the fare a rider agreed to is the fare they pay.
+-- The pickup the rider chose, kept as a snapshot with the booking, plus the
+-- detour and the money it added.
+alter table public.bookings add column if not exists pickup_lat double precision;
+alter table public.bookings add column if not exists pickup_lng double precision;
 alter table public.bookings add column if not exists pickup_label text;
 alter table public.bookings add column if not exists offroute_km numeric(6, 2)
   not null default 0 check (offroute_km >= 0);
@@ -27,17 +28,15 @@ alter table public.bookings add column if not exists surcharge numeric(10, 2)
   not null default 0 check (surcharge >= 0);
 
 -- --------------------------------------------------------- the arithmetic ---
--- One place for the two numbers she set: anything within 500 m of the line is
--- on the route, and every kilometre beyond that costs 5 جنيه.
+-- The two numbers she set, in one place: on the route means within 500 m, and
+-- every kilometre beyond that costs 5 جنيه.
 create or replace function public.pickup_tolerance_km()
 returns numeric language sql immutable as $$ select 0.5::numeric $$;
 
 create or replace function public.pickup_surcharge_per_km()
 returns numeric language sql immutable as $$ select 5.0::numeric $$;
 
--- Distance in km from a point to the ride's route line, measured to the nearest
--- segment of the line. Straight-line metres: it is a detour estimate, and being
--- generous to the rider is the right direction for a fare rule.
+-- Distance in km from a point to the ride's route line, to the nearest segment.
 create or replace function public.point_to_route_km(
   p_route jsonb,
   p_lat double precision,
@@ -63,14 +62,13 @@ begin
   if v_n = 0 then return null; end if;
   if v_n = 1 then
     a := p_route -> 0;
-    return (public.point_to_route_km(jsonb_build_array(a, a), p_lat, p_lng));
+    return public.point_to_route_km(jsonb_build_array(a, a), p_lat, p_lng);
   end if;
   for i in 0 .. v_n - 2 loop
     a := p_route -> i;
     b := p_route -> (i + 1);
     alat := (a ->> 0)::double precision; alng := (a ->> 1)::double precision;
     blat := (b ->> 0)::double precision; blng := (b ->> 1)::double precision;
-    -- Work in metres around the point, which is close enough at city scale.
     dy := 111320.0;
     dx := 111320.0 * cos(radians(p_lat));
     px := (p_lng - alng) * dx;
@@ -94,53 +92,39 @@ revoke all on function public.point_to_route_km(jsonb, double precision, double 
 grant execute on function public.point_to_route_km(jsonb, double precision, double precision)
   to authenticated;
 
--- ------------------------------------------------------- fix it on insert --
--- Runs on every new booking. The pickup point is the rider's profile position,
--- which is what the rider picked before booking; if the ride has no route yet,
--- nothing is added and the fare stays the plain price.
+-- ------------------------------------------------- the one place fare is set -
+-- Before insert: the detour comes from the pickup snapshot on the row itself,
+-- and the total is written here and nowhere else. A client-supplied amount is
+-- overwritten, so no phone can book itself a cheaper seat.
 create or replace function public.booking_set_surcharge()
 returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
   v_route jsonb;
-  v_lat double precision;
-  v_lng double precision;
-  v_off numeric;
   v_price numeric;
+  v_off numeric;
 begin
-  select r.route_line into v_route from public.rides r where r.id = new.ride_id;
-  if v_route is null then
+  select r.route_line, r.price into v_route, v_price
+    from public.rides r where r.id = new.ride_id;
+
+  if v_route is null or new.pickup_lat is null or new.pickup_lng is null then
     new.offroute_km := 0;
     new.surcharge := 0;
-    return new;
+  else
+    v_off := public.point_to_route_km(v_route, new.pickup_lat, new.pickup_lng);
+    if v_off is null then
+      new.offroute_km := 0;
+      new.surcharge := 0;
+    else
+      -- Only the distance beyond the tolerance is charged.
+      v_off := greatest(0, v_off - public.pickup_tolerance_km());
+      new.offroute_km := round(v_off, 2);
+      new.surcharge := round(v_off * public.pickup_surcharge_per_km(), 2);
+    end if;
   end if;
 
-  select p.lat, p.lng into v_lat, v_lng
-    from public.profiles p where p.id = new.rider_id;
-  if v_lat is null or v_lng is null then
-    new.offroute_km := 0;
-    new.surcharge := 0;
-    return new;
-  end if;
-
-  v_off := public.point_to_route_km(v_route, v_lat, v_lng);
-  if v_off is null then
-    new.offroute_km := 0;
-    new.surcharge := 0;
-    return new;
-  end if;
-
-  -- Only the distance beyond the tolerance is charged.
-  v_off := greatest(0, v_off - public.pickup_tolerance_km());
-  select r.price into v_price from public.rides r where r.id = new.ride_id;
-
-  new.offroute_km := round(v_off, 2);
-  new.surcharge := round(v_off * public.pickup_surcharge_per_km(), 2);
-
-  -- The amount the rider owes: the seat price plus the detour.
-  if new.amount is null or new.amount = 0 then
-    new.amount := coalesce(v_price, 0) + new.surcharge;
-  end if;
+  -- The single authoritative total, whatever the caller sent.
+  new.amount := coalesce(v_price, 0) + new.surcharge;
   return new;
 end $$;
 
@@ -149,14 +133,18 @@ create trigger bookings_set_surcharge
   before insert on public.bookings
   for each row execute function public.booking_set_surcharge();
 
--- A booking that already exists keeps the fare it was made at: the trigger is
--- insert-only, and no policy lets a client rewrite these two columns.
+-- ------------------------------------------------------------ freeze it -----
+-- The fare a rider agreed to cannot drift: total, detour and surcharge move
+-- together or not at all.
 create or replace function public.bookings_lock_fare()
 returns trigger
 language plpgsql as $$
 begin
-  if new.offroute_km is distinct from old.offroute_km
-     or new.surcharge is distinct from old.surcharge then
+  if new.amount is distinct from old.amount
+     or new.offroute_km is distinct from old.offroute_km
+     or new.surcharge is distinct from old.surcharge
+     or new.pickup_lat is distinct from old.pickup_lat
+     or new.pickup_lng is distinct from old.pickup_lng then
     raise exception 'fare_is_fixed';
   end if;
   return new;
@@ -166,3 +154,90 @@ drop trigger if exists bookings_lock_fare on public.bookings;
 create trigger bookings_lock_fare
   before update on public.bookings
   for each row execute function public.bookings_lock_fare();
+
+-- ----------------------------------------------------- booking, with pickup -
+-- Same behaviour as before, with the pickup snapshot passed in. The old
+-- one-argument signature is dropped so there is a single entry point and no
+-- ambiguity about which one runs.
+drop function if exists public.book_seat(uuid);
+
+create or replace function public.book_seat(
+  p_ride_id uuid,
+  p_pickup_lat double precision default null,
+  p_pickup_lng double precision default null,
+  p_pickup_label text default null
+)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_ride public.rides%rowtype;
+  v_existing public.bookings%rowtype;
+  v_booking public.bookings%rowtype;
+  v_seat int;
+  v_held int;
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+
+  select * into v_ride from public.rides where id = p_ride_id for update;
+  if not found then raise exception 'ride_not_found'; end if;
+  if v_ride.driver_id = auth.uid() then raise exception 'cannot_book_own_ride'; end if;
+  if v_ride.status not in ('scheduled', 'boarding') then raise exception 'ride_closed'; end if;
+  if v_ride.depart_at < now() then raise exception 'ride_in_past'; end if;
+
+  select * into v_existing from public.bookings
+   where ride_id = p_ride_id and rider_id = auth.uid()
+     and status in ('confirmed', 'waitlisted');
+  if found then
+    return jsonb_build_object(
+      'status', v_existing.status,
+      'seat_no', v_existing.seat_no,
+      'already', true,
+      'amount', v_existing.amount,
+      'surcharge', v_existing.surcharge,
+      'offroute_km', v_existing.offroute_km,
+      'waitlisted_count', (select count(*) from public.bookings b
+                            where b.ride_id = p_ride_id and b.status = 'waitlisted'),
+      'my_position', public.my_waitlist_position(p_ride_id));
+  end if;
+
+  perform set_config('seatswap.server', 'on', true);
+
+  select count(*) into v_held from public.bookings
+   where ride_id = p_ride_id and status = 'confirmed';
+  v_seat := public.next_free_seat(p_ride_id, v_ride.seats_total);
+
+  if v_seat is not null and v_held < v_ride.seats_total then
+    insert into public.bookings
+      (ride_id, rider_id, seat_no, status, pickup_lat, pickup_lng, pickup_label)
+    values
+      (p_ride_id, auth.uid(), v_seat, 'confirmed', p_pickup_lat, p_pickup_lng, p_pickup_label)
+    returning * into v_booking;
+  else
+    insert into public.bookings
+      (ride_id, rider_id, seat_no, status, pickup_lat, pickup_lng, pickup_label)
+    values
+      (p_ride_id, auth.uid(), null, 'waitlisted', p_pickup_lat, p_pickup_lng, p_pickup_label)
+    returning * into v_booking;
+  end if;
+
+  update public.rides
+     set seats_taken = (select count(*) from public.bookings b
+                         where b.ride_id = p_ride_id and b.status = 'confirmed')
+   where id = p_ride_id;
+
+  return jsonb_build_object(
+    'status', v_booking.status,
+    'seat_no', v_booking.seat_no,
+    'already', false,
+    'amount', v_booking.amount,
+    'surcharge', v_booking.surcharge,
+    'offroute_km', v_booking.offroute_km,
+    'waitlisted_count', (select count(*) from public.bookings b
+                          where b.ride_id = p_ride_id and b.status = 'waitlisted'),
+    'my_position', public.my_waitlist_position(p_ride_id));
+end $$;
+
+revoke all on function public.book_seat(uuid, double precision, double precision, text)
+  from public, anon;
+grant execute on function public.book_seat(uuid, double precision, double precision, text)
+  to authenticated;
