@@ -174,17 +174,25 @@ create or replace function public.quote_booking(
   p_pickup_lng double precision
 )
 returns jsonb
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security invoker set search_path = public as $$
 declare
   v_route jsonb;
   v_price numeric;
+  v_status text;
+  v_depart timestamptz;
   v_off numeric := 0;
   v_surcharge numeric := 0;
   v_on_route boolean := true;
 begin
-  select r.route_line, r.price into v_route, v_price
+  select r.route_line, r.price, r.status, r.depart_at
+    into v_route, v_price, v_status, v_depart
     from public.rides r where r.id = p_ride_id;
   if not found then raise exception 'ride_not_found'; end if;
+  -- Only a ride that can still be booked can be quoted: a cancelled or closed
+  -- ride answers nothing, the same way it does not appear in the list.
+  if v_status not in ('scheduled', 'boarding') or v_depart < now() then
+    raise exception 'ride_closed';
+  end if;
 
   if v_route is not null and p_pickup_lat is not null and p_pickup_lng is not null then
     v_off := coalesce(public.point_to_route_km(v_route, p_pickup_lat, p_pickup_lng), 0);
@@ -260,6 +268,12 @@ begin
   -- refuse rather than quietly record a different price.
   v_quote := public.quote_booking(p_ride_id, p_pickup_lat, p_pickup_lng);
   v_total := (v_quote ->> 'total')::numeric;
+  -- A surcharge is money the rider has to agree to, so it can never be booked
+  -- without the total that was shown. A plain-fare booking needs no quote, which
+  -- keeps the legacy one-argument call working.
+  if (v_quote ->> 'surcharge')::numeric > 0 and p_expected_amount is null then
+    raise exception 'quote_required' using detail = v_total::text;
+  end if;
   if p_expected_amount is not null
      and round(p_expected_amount, 2) <> round(v_total, 2) then
     raise exception 'fare_changed' using detail = v_total::text;
