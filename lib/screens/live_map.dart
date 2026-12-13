@@ -92,9 +92,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       final List<Booking> rows = await widget.repo.rideBookings(widget.ride.id);
       if (!mounted) return;
       setState(() {
-        _riders = rows
-            .where((Booking b) => b.status == 'confirmed' && !b.pickedUp)
-            .toList();
+        _riders = rows.where((Booking b) => b.status == 'confirmed').toList();
       });
     } catch (_) {
       // the map still works without the manifest
@@ -172,22 +170,29 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           }
           // The leg that matters to whoever is looking: the driver heads to a
           // rider, a rider heads to the pickup where the driver is.
+          // With several riders the driver heads to the nearest one, so the
+          // distance and the directions are about a real next pickup rather
+          // than an average of the whole car. Without a position of my own
+          // there is no leg to measure, and the card says so instead of
+          // picking a rider at random.
           LivePoint? target;
           if (iAmDriver) {
-            double best = double.infinity;
-            for (final LivePoint p in riderPoints) {
-              final double d = mine == null
-                  ? 0
-                  : rt.distanceMeters(mine.lat, mine.lng, p.lat, p.lng);
-              if (d < best) {
-                best = d;
-                target = p;
+            if (mine != null) {
+              double best = double.infinity;
+              for (final LivePoint p in riderPoints) {
+                final double d =
+                    rt.distanceMeters(mine.lat, mine.lng, p.lat, p.lng);
+                if (d < best) {
+                  best = d;
+                  target = p;
+                }
               }
             }
-            if (target == null && riderPoints.isNotEmpty) target = riderPoints.first;
           } else {
             target = driverPoint;
           }
+          final int otherRiders =
+              riderPoints.where((LivePoint p) => p.userId != target?.userId).length;
           String nameOf(String userId) {
             if (userId == me) return T('أنت', 'You');
             if (userId == widget.ride.driverId) return widget.counterpartName;
@@ -204,11 +209,13 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           if (route != null && target != null) {
             etaText = route.straight
                 ? T(
-                    'المسافة على الخط المستقيم ${km(route.km)} · تقدير الوصول ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
-                    '${km(route.km)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
+                    'أقرب راكب: ${nameOf(target.userId)} · المسافة على الخط المستقيم ${km(route.km)} · تقدير الوصول ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
+                    'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
                 : T(
-                    'المسافة بالطريق ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة · ${nameOf(target.userId)}',
-                    '${km(route.km)} by road · arrival in ~${route.minutes} min · ${nameOf(target.userId)}');
+                    'أقرب راكب: ${nameOf(target.userId)} · المسافة بالطريق ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة'
+                        '${otherRiders > 0 ? ' · و$otherRiders راكب كمان على الخريطة' : ''}',
+                    'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} by road · arrival in ~${route.minutes} min'
+                        '${otherRiders > 0 ? ' · $otherRiders more riders on the map' : ''}');
           } else if (mine != null && target != null) {
             final double apart =
                 rt.distanceMeters(mine.lat, mine.lng, target.lat, target.lng);
@@ -427,14 +434,16 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                         ),
                         child: Text(
                           _riders
-                                  .where((Booking b) => !_points.any(
-                                      (LivePoint p) => p.userId == b.riderId))
+                                  .where((Booking b) =>
+                                      !b.pickedUp &&
+                                      !_points.any(
+                                          (LivePoint p) => p.userId == b.riderId))
                                   .isEmpty
                               ? T('كل الركاب بيشاركوا موقعهم',
                                   'Every rider is sharing their place')
                               : T(
-                                  '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} راكب لسه مش شارك موقعه',
-                                  '${_riders.where((Booking b) => !_points.any((LivePoint p) => p.userId == b.riderId)).length} rider(s) have not shared their place yet'),
+                                  '${_riders.where((Booking b) => !b.pickedUp && !_points.any((LivePoint p) => p.userId == b.riderId)).length} راكب لسه مش شارك موقعه',
+                                  '${_riders.where((Booking b) => !b.pickedUp && !_points.any((LivePoint p) => p.userId == b.riderId)).length} rider(s) have not shared their place yet'),
                           style: const TextStyle(fontSize: 11.5, color: C.ink),
                         ),
                       ),
