@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../i18n.dart';
 import '../location.dart';
+import '../places.dart';
 import '../models.dart';
 import '../repo.dart';
 import '../theme.dart';
@@ -43,6 +44,9 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   bool _userMoved = false;
   bool _tileError = false;
   int _tileFailures = 0;
+  final PlaceFinder _places = PlaceFinder();
+  List<MapPlace> _labels = <MapPlace>[];
+  String _labelsKey = '';
   bool _stopped = false;
   int _tileKey = 0;
 
@@ -150,6 +154,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
               );
           if (_firstFix && snapshot.hasData) {
             _firstFix = false;
+            _loadLabels(center.lat, center.lng);
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _map.move(LatLng(center.lat, center.lng), 15);
             });
@@ -192,6 +197,18 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                       }
                     },
                   ),
+                  // District and neighbourhood names from Esri's reference
+                  // service: transparent label tiles drawn over the streets, so
+                  // a rider can tell El Manshia from El Saladen in a town where
+                  // every street is just a number. Keyless, and drawn by the
+                  // same map engine as the streets.
+                  TileLayer(
+                    urlTemplate:
+                        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                    userAgentPackageName: 'com.seatswap.seatswap',
+                    maxZoom: 19,
+                    maxNativeZoom: 16,
+                  ),
                   MarkerLayer(
                     markers: <Marker>[
                       // One marker per person sharing, not a single pin: on the
@@ -215,6 +232,23 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                         ),
                     ],
                   ),
+                  // Recognisable places around the ride: a university, a
+                  // hospital, a mall, a square, an industrial zone. Names come
+                  // from Wikipedia's geo search, so they are the local names
+                  // people use, not anything typed into the app.
+                  if (_labels.isNotEmpty)
+                    MarkerLayer(
+                      markers: <Marker>[
+                        for (final MapPlace p in _labels)
+                          Marker(
+                            point: LatLng(p.lat, p.lng),
+                            width: 150,
+                            height: 34,
+                            alignment: Alignment.centerLeft,
+                            child: _PlaceLabel(place: p),
+                          ),
+                      ],
+                    ),
                 ],
               ),
               // One column for every banner the map can raise: stacked, they
@@ -402,6 +436,73 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           );
         },
       ),
+    );
+  }
+
+  Future<void> _loadLabels(double lat, double lng) async {
+    final String key = '${lat.toStringAsFixed(2)},${lng.toStringAsFixed(2)}';
+    if (key == _labelsKey) return;
+    _labelsKey = key;
+    final List<MapPlace> found = await _places.near(lat, lng);
+    if (!mounted) return;
+    setState(() => _labels = found);
+  }
+}
+
+class _PlaceLabel extends StatelessWidget {
+  const _PlaceLabel({required this.place});
+
+  final MapPlace place;
+
+  IconData get _icon {
+    switch (place.kind) {
+      case 'university':
+        return Icons.school_outlined;
+      case 'hospital':
+        return Icons.local_hospital_outlined;
+      case 'mall':
+        return Icons.local_mall_outlined;
+      case 'square':
+        return Icons.account_balance_outlined;
+      case 'industrial':
+        return Icons.factory_outlined;
+      default:
+        return Icons.place_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: C.navy,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(_icon, size: 12, color: Colors.white),
+        ),
+        const SizedBox(width: 3),
+        Flexible(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: C.line),
+            ),
+            child: Text(
+              place.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 9.5, fontWeight: FontWeight.w700, color: C.ink),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
