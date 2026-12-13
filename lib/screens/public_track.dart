@@ -28,6 +28,7 @@ class _PublicTrackScreenState extends State<PublicTrackScreen> {
   PublicRide? _ride;
   bool _loading = true;
   bool _ended = false;
+  bool _noBackend = false;
   String _eta = '';
   DateTime? _lastSeen;
   bool _moved = false;
@@ -47,7 +48,17 @@ class _PublicTrackScreenState extends State<PublicTrackScreen> {
   }
 
   Future<void> _poll() async {
-    final PublicRide? found = await fetchPublicRide(widget.token);
+    PublicRide? found;
+    try {
+      found = await fetchPublicRide(widget.token);
+    } on NoBackendException {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _noBackend = true;
+      });
+      return;
+    }
     if (!mounted) return;
     if (found == null) {
       // The link died: the ride ended, the share was revoked, or the person
@@ -67,13 +78,14 @@ class _PublicTrackScreenState extends State<PublicTrackScreen> {
       _ride = found;
       _lastSeen = DateTime.now();
     });
-    if (!_moved && found.hasPosition) {
+    final PublicRide ride = found;
+    if (!_moved && ride.hasPosition) {
       _moved = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _map.move(LatLng(found.lat!, found.lng!), 14);
+        _map.move(LatLng(ride.lat!, ride.lng!), 14);
       });
     }
-    await _estimate(found);
+    await _estimate(ride);
   }
 
   /// The database returns no ETA, so the page computes one from the routing
@@ -115,8 +127,10 @@ class _PublicTrackScreenState extends State<PublicTrackScreen> {
       appBar: AppBar(title: const BrandLockup(emblem: 26, fontSize: 18)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _ended || ride == null
-              ? _EndedCard()
+          : _noBackend
+              ? _NoBackendCard()
+              : _ended || ride == null
+                  ? _EndedCard()
               : Column(
                   children: <Widget>[
                     Container(
@@ -244,6 +258,33 @@ class _EndedCard extends StatelessWidget {
             Text(
               T('الرحلة خلصت أو اللينك اتلغى. لو محتاج تتابع تاني، اطلب لينك جديد.',
                   'The ride ended or the link was revoked. Ask for a new link if you need to follow again.'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12.5, color: C.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoBackendCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.cloud_off, size: 40, color: C.muted),
+            const SizedBox(height: 10),
+            Text(T('الخدمة مش متاحة', 'Service unavailable'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            Text(
+              T('النسخة اللي فتحتها مش متظبطة على السيرفر. جرّب تفتح اللينك تاني بعد شوية.',
+                  'This build is not pointed at the server. Try the link again in a moment.'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12.5, color: C.muted),
             ),

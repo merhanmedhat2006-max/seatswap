@@ -70,13 +70,22 @@ class PublicRide {
 
 /// Reads a share link's ride. Runs with the public key only: a follower has no
 /// account, so this must never need a session.
+class NoBackendException implements Exception {}
+
 Future<PublicRide?> fetchPublicRide(String token) async {
-  final Uri uri = Uri.parse('${AppConfig.url}/rest/v1/rpc/public_shared_ride');
+  // The build's own settings, so a page opened by a stranger who has never
+  // configured anything still knows which project to ask.
+  final String base =
+      AppConfig.urlFromEnv.isNotEmpty ? AppConfig.urlFromEnv : AppConfig.url;
+  final String key =
+      AppConfig.keyFromEnv.isNotEmpty ? AppConfig.keyFromEnv : AppConfig.anonKey;
+  if (base.isEmpty || key.isEmpty) throw NoBackendException();
+  final Uri uri = Uri.parse('$base/rest/v1/rpc/public_shared_ride');
   final http.Response res = await http
       .post(uri,
           headers: <String, String>{
-            'apikey': AppConfig.anonKey,
-            'Authorization': 'Bearer ${AppConfig.anonKey}',
+            'apikey': key,
+            'Authorization': 'Bearer $key',
             'Content-Type': 'application/json',
           },
           body: jsonEncode(<String, dynamic>{'p_token': token}))
