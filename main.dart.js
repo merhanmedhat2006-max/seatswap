@@ -122993,7 +122993,7 @@ ase(a,a0,a1,a2){var s=0,r=A.r(t.iH),q,p=this,o,n,m,l,k,j,i,h,g,f,e,d,c,b
 var $async$A0=A.n(function(a3,a4){if(a3===1)return A.o(a4,r)
 for(;;)switch(s){case 0:c=t.N
 s=3
-return A.k(A.bwd(A.bsm("https",a+".wikipedia.org","/w/api.php",A.a0(["action","query","list","geosearch","gscoord",A.h(a0)+"|"+A.h(a1),"gsradius",""+a2,"gslimit","20","gsprimary","all","format","json","formatversion","2","origin","*"],c,c)),A.a0(["Accept","application/json","User-Agent","SeatSwap/1.0 (ride map labels)"],c,c)),$async$A0)
+return A.k(A.bwd(A.bsm("https",a+".wikipedia.org","/w/api.php",A.a0(["action","query","list","geosearch","gscoord",A.h(a0)+"|"+A.h(a1),"gsradius",""+a2,"gslimit","20","gsprimary","all","format","json","formatversion","2","origin","*"],c,c)),A.a0(["Accept","application/json"],c,c)),$async$A0)
 case 3:b=a4
 if(b.b!==200){q=A.b([],t.Eg)
 s=1
