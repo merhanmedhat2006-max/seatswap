@@ -129,10 +129,11 @@ class PlaceFinder {
       // and the map shows no landmarks at all.
       'origin': '*',
     });
-    final http.Response res = await http.get(uri, headers: <String, String>{
-      'Accept': 'application/json',
-      'User-Agent': 'SeatSwap/1.0 (ride map labels)',
-    });
+    // Only simple headers: a browser cannot set User-Agent, and sending one
+    // makes the request preflight, which Wikipedia answers without the CORS
+    // headers, so the fetch would come back empty.
+    final http.Response res =
+        await http.get(uri, headers: <String, String>{'Accept': 'application/json'});
     if (res.statusCode != 200) return <MapPlace>[];
     final Map<String, dynamic> body =
         jsonDecode(res.body) as Map<String, dynamic>;
