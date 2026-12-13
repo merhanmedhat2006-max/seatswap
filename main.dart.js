@@ -123010,11 +123010,14 @@ h=J.cz(i==null?"":i)
 if(h.length===0)continue
 if(B.d.cR(h,"\u0642\u0627\u0626\u0645\u0629")||B.d.cR(h,"List of"))continue
 g=o.a(j.h(0,"coordinates"))
-i=g==null
-f=A.pa(i?null:g.h(0,"lat"))
-if(f==null)f=null
-e=A.pa(i?null:g.h(0,"lon"))
-if(e==null)e=null
+i=j.h(0,"lat")
+if(i==null)i=g==null?null:g.h(0,"lat")
+A.pa(i)
+f=i==null?null:i
+i=j.h(0,"lon")
+if(i==null)i=g==null?null:g.h(0,"lon")
+A.pa(i)
+e=i==null?null:i
 if(f==null||e==null)continue
 i=p.ayH(h)
 d=A.pa(j.h(0,"dist"))
