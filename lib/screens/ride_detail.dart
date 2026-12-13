@@ -565,8 +565,12 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                         ),
                         child: Text(
                           _booking!.status == 'confirmed'
-                              ? T('حجزك مؤكد · كرسي رقم ${_booking!.seatNo ?? ''}',
-                                  'Confirmed · seat ${_booking!.seatNo ?? ''}')
+                              ? (_booking!.seatCount > 1
+                                  ? T(
+                                      'حجزك مؤكد · ${_booking!.seatCount} مقاعد · كراسي ${_booking!.seatsLabel}',
+                                      'Confirmed · ${_booking!.seatCount} seats · ${_booking!.seatsLabel}')
+                                  : T('حجزك مؤكد · كرسي رقم ${_booking!.seatNo ?? ''}',
+                                      'Confirmed · seat ${_booking!.seatNo ?? ''}'))
                               : T('انتي في قائمة الانتظار · ترتيبك ${_waitlist.myPosition ?? ''}',
                                   'You are on the waitlist · position ${_waitlist.myPosition ?? ''}'),
                           style: TextStyle(

@@ -1381,7 +1381,7 @@ class DemoRepo extends SeatRepo {
     );
     // The same rule as the server: a surcharge cannot be booked without the
     // total the rider agreed to, and a different total is refused.
-    if (quote.surcharge > 0 && expectedAmount == null) {
+    if ((seats > 1 || quote.surcharge > 0) && expectedAmount == null) {
       return BookResult(status: 'refused', reason: 'quote_required');
     }
     if (expectedAmount != null &&
@@ -1394,6 +1394,14 @@ class DemoRepo extends SeatRepo {
         );
     if (existing != null) {
       return BookResult(status: existing.status, seatNo: existing.seatNo);
+    }
+    // A group that does not fit is refused with the number left, never booked
+    // in part; one seat on a full ride waits, the same as the server.
+    if (seats > ride.seatsLeft && seats > 1) {
+      return BookResult(
+          status: 'refused',
+          reason: 'not_enough_seats',
+          available: ride.seatsLeft);
     }
     if (ride.isFull) {
       _bookings.add(Booking(
@@ -1421,7 +1429,9 @@ class DemoRepo extends SeatRepo {
         myPosition: index < 0 ? null : index + 1,
       );
     }
-    final int seat = ride.seatsTaken + 1;
+    final List<int> numbers = <int>[
+      for (int i = 0; i < seats; i++) ride.seatsTaken + 1 + i,
+    ];
     _bookings.add(Booking(
       id: 'bk-${DateTime.now().microsecondsSinceEpoch}',
       rideId: rideId,
@@ -1429,17 +1439,21 @@ class DemoRepo extends SeatRepo {
       riderName: profile.fullName,
       status: 'confirmed',
       createdAt: DateTime.now(),
-      seatNo: seat,
+      seatNo: numbers.first,
+      seatCount: seats,
+      seatNumbers: numbers,
       pickupLabel: pickupLabel ?? '',
       offrouteKm: quote.offrouteKm,
       surcharge: quote.surcharge,
       amount: quote.total,
     ));
-    _replaceRide(ride.copyWith(seatsTaken: seat));
+    _replaceRide(ride.copyWith(seatsTaken: ride.seatsTaken + seats));
     notifyListeners();
     return BookResult(
         status: 'confirmed',
-        seatNo: seat,
+        seatNo: numbers.first,
+        seatCount: seats,
+        seatNumbers: numbers,
         amount: quote.total,
         surcharge: quote.surcharge,
         offrouteKm: quote.offrouteKm);
@@ -1477,11 +1491,14 @@ class DemoRepo extends SeatRepo {
     String? promoted;
     int taken = ride.seatsTaken;
     if (booking.status == 'confirmed') {
-      taken = taken - 1;
+      taken = taken - booking.seatCount;
+      if (taken < 0) taken = 0;
       final int waitIndex = _bookings.indexWhere(
           (Booking b) => b.rideId == ride.id && b.status == 'waitlisted');
       if (waitIndex >= 0) {
         final Booking w = _bookings[waitIndex];
+        // One free number, one seat: the queue is promoted a seat at a time.
+        final int seatNo = taken + 1;
         taken = taken + 1;
         _bookings[waitIndex] = Booking(
           id: w.id,
@@ -1489,8 +1506,14 @@ class DemoRepo extends SeatRepo {
           riderId: w.riderId,
           status: 'confirmed',
           createdAt: w.createdAt,
-          seatNo: taken,
+          seatNo: seatNo,
+          seatCount: 1,
+          seatNumbers: <int>[seatNo],
           riderName: w.riderName,
+          pickupLabel: w.pickupLabel,
+          offrouteKm: w.offrouteKm,
+          surcharge: w.surcharge,
+          amount: w.amount,
         );
         promoted = w.riderName;
       }
