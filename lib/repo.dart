@@ -1569,6 +1569,14 @@ class DemoRepo extends SeatRepo {
             lng: 31.6170,
             updatedAt: DateTime.now(),
           ),
+          // A booked rider who is already sharing, so the demo shows what the
+          // real ride shows: two named markers and the route between them.
+          LivePoint(
+            userId: 'demo-rider',
+            lat: 30.1476,
+            lng: 31.6272,
+            updatedAt: DateTime.now(),
+          ),
         ],
       );
       c.add(seed);

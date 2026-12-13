@@ -143,11 +143,38 @@ class PlaceSearch {
           final Map<String, dynamic> props =
               (features.first as Map<String, dynamic>)['properties']
                   as Map<String, dynamic>? ?? <String, dynamic>{};
-          final String place = (props['city'] ?? props['county'] ?? props['district'] ?? '')
+          // The other party reads this label, so it has to be a place: the
+          // street when the lookup knows it, otherwise the neighbourhood, and
+          // the town underneath. Never "my current location", never coordinates.
+          final String street = <String>[
+            (props['street'] ?? '').toString().trim(),
+            (props['housenumber'] ?? '').toString().trim(),
+          ].where((String v) => v.isNotEmpty).join(' ');
+          final String local = (props['district'] ??
+                  props['suburb'] ??
+                  props['locality'] ??
+                  props['neighbourhood'] ??
+                  '')
               .toString()
               .trim();
+          final String place =
+              (props['city'] ?? props['town'] ?? props['county'] ?? props['district'] ?? '')
+                  .toString()
+                  .trim();
           final String state = (props['state'] ?? '').toString().trim();
-          if (place.isNotEmpty) {
+          if (street.isNotEmpty) {
+            name = street;
+            area = <String>[local, place, state]
+                .where((String v) => v.isNotEmpty && v != street)
+                .take(2)
+                .join(' · ');
+          } else if (local.isNotEmpty) {
+            name = local;
+            area = <String>[place, state]
+                .where((String v) => v.isNotEmpty)
+                .take(2)
+                .join(' · ');
+          } else if (place.isNotEmpty) {
             name = place;
             area = state;
           }

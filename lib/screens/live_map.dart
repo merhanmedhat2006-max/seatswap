@@ -12,6 +12,9 @@ import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../errors.dart';
+import '../routing.dart' as rt;
+import '../sharing.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Both parties on one map for the ride they share. Positions come from
 /// Supabase Realtime; this screen only writes my own position, every 15s.
@@ -50,6 +53,10 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
   String _labelsKey = '';
   bool _stopped = false;
   int _tileKey = 0;
+  final rt.Router _router = rt.Router();
+  rt.RouteLine? _route;
+  String _routeKey = '';
+
 
   bool get _rideOver =>
       widget.ride.status == 'arrived' || widget.ride.status == 'cancelled';
@@ -139,28 +146,80 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
         builder: (BuildContext context, AsyncSnapshot<List<LivePoint>> snapshot) {
           final List<LivePoint> all = snapshot.data ?? <LivePoint>[];
           _points = all.where((LivePoint p) => p.isFresh).toList();
+          final bool iAmDriver = me == widget.ride.driverId;
+          final Set<String> riderIds =
+              _riders.map((Booking b) => b.riderId).toSet();
+          // Who this person is allowed to see: the driver sees every rider
+          // sharing on this ride, a rider sees only the driver and themselves.
+          // The database enforces the same rule; this keeps the map honest even
+          // with stale rows around.
+          final List<LivePoint> visible = _points.where((LivePoint p) {
+            if (p.userId == me) return true;
+            if (p.userId == widget.ride.driverId) return true;
+            return riderIds.contains(p.userId);
+          }).toList();
           LivePoint? mine;
-          LivePoint? theirs;
-          for (final LivePoint p in _points) {
+          LivePoint? driverPoint;
+          final List<LivePoint> riderPoints = <LivePoint>[];
+          for (final LivePoint p in visible) {
             if (p.userId == me) {
               mine = p;
+            } else if (p.userId == widget.ride.driverId) {
+              driverPoint = p;
             } else {
-              theirs = p;
+              riderPoints.add(p);
             }
           }
+          // The leg that matters to whoever is looking: the driver heads to a
+          // rider, a rider heads to the pickup where the driver is.
+          LivePoint? target;
+          if (iAmDriver) {
+            double best = double.infinity;
+            for (final LivePoint p in riderPoints) {
+              final double d = mine == null
+                  ? 0
+                  : rt.distanceMeters(mine.lat, mine.lng, p.lat, p.lng);
+              if (d < best) {
+                best = d;
+                target = p;
+              }
+            }
+            if (target == null && riderPoints.isNotEmpty) target = riderPoints.first;
+          } else {
+            target = driverPoint;
+          }
+          String nameOf(String userId) {
+            if (userId == me) return T('أنت', 'You');
+            if (userId == widget.ride.driverId) return widget.counterpartName;
+            for (final Booking b in _riders) {
+              if (b.riderId == userId) {
+                return b.riderName.isEmpty ? widget.counterpartName : b.riderName;
+              }
+            }
+            return widget.counterpartName;
+          }
+          _maybeRoute(mine, target);
+          final rt.RouteLine? route = _route;
           String? etaText;
-          if (mine != null && theirs != null) {
+          if (route != null && target != null) {
+            etaText = route.straight
+                ? T(
+                    'المسافة على الخط المستقيم ${km(route.km)} · تقدير الوصول ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
+                    '${km(route.km)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
+                : T(
+                    'المسافة بالطريق ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة · ${nameOf(target.userId)}',
+                    '${km(route.km)} by road · arrival in ~${route.minutes} min · ${nameOf(target.userId)}');
+          } else if (mine != null && target != null) {
             final double apart =
-                haversineKm(mine.lat, mine.lng, theirs.lat, theirs.lng);
-            final int mins = ((apart / 20.0) * 60).round().clamp(1, 999);
+                rt.distanceMeters(mine.lat, mine.lng, target.lat, target.lng);
             etaText = T(
-                'المسافة بينكم ${km(apart)} · تقدير الوصول ~$mins دقيقة (تقدير تقريبي: خط مستقيم على سرعة متوسطة 20 كم/س)',
-                '${km(apart)} apart · arrival in ~$mins min (rough estimate: straight line at 20 km/h average)');
+                'المسافة على الخط المستقيم ${km(apart / 1000)} · الطريق لسه بيتحسب',
+                '${km(apart / 1000)} as the crow flies · working out the route');
           }
           // Nobody has shared a position yet: open on the ride's own area, not
           // on wherever this phone happens to be. A driver in Cairo opening a
           // Zagazig ride has to see Zagazig.
-          final LivePoint center = theirs ??
+          final LivePoint center = (iAmDriver ? target : driverPoint) ??
               mine ??
               LivePoint(
                 userId: 'me',
@@ -174,12 +233,12 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _map.move(LatLng(center.lat, center.lng), 15);
             });
-          } else if (theirs != null && !_userMoved) {
+          } else if (target != null && !_userMoved) {
             // Follow the other party as new positions arrive, so a rider watches
             // the driver move instead of a frozen first pin.
-            final LatLng target = LatLng(theirs.lat, theirs.lng);
+            final LatLng follow = LatLng(target.lat, target.lng);
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _map.move(target, _map.camera.zoom);
+              _map.move(follow, _map.camera.zoom);
             });
           }
           return Stack(
@@ -225,25 +284,37 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                     maxZoom: 19,
                     maxNativeZoom: 16,
                   ),
+                  // The actual driving route between the two people, so the
+                  // distance on the card is the distance on the map.
+                  if (_route != null && _route!.points.length > 1)
+                    PolylineLayer(
+                      polylines: <Polyline>[
+                        Polyline(
+                          points: _route!.points,
+                          strokeWidth: 5,
+                          color: _route!.straight ? C.amber : C.cyan,
+                        ),
+                      ],
+                    ),
                   MarkerLayer(
                     markers: <Marker>[
-                      // One marker per person sharing, not a single pin: on the
-                      // driver's map every rider with a confirmed booking is
-                      // its own marker.
-                      for (final LivePoint p in _points)
+                      // One marker per person sharing, each carrying the name
+                      // the other side knows them by: the car for the driver,
+                      // a person for every rider.
+                      for (final LivePoint p in visible)
                         Marker(
                           point: LatLng(p.lat, p.lng),
-                          width: 42,
-                          height: 42,
-                          child: _Pin(
-                            // The icon says who is who without reading a name:
-                            // the driver is the car, every rider is a person.
+                          width: 132,
+                          height: 62,
+                          alignment: Alignment.topCenter,
+                          child: _PinLabeled(
                             color: p.userId == widget.ride.driverId
                                 ? C.amber
                                 : (p.userId == me ? C.navy : C.cyan),
                             icon: p.userId == widget.ride.driverId
                                 ? Icons.directions_car_filled
                                 : Icons.person,
+                            name: nameOf(p.userId),
                           ),
                         ),
                     ],
@@ -280,6 +351,56 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    if (locationService.permissionDenied)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: C.amber),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(Icons.location_off_outlined,
+                                size: 20, color: C.amber),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                locationService.deniedForever
+                                    ? T('الموقع مقفول للتطبيق. افتح إعدادات الموبايل واسمح بالموقع عشان تبان على الخريطة.',
+                                        'Location is blocked for this app. Open the phone settings and allow it so you show on the map.')
+                                    : T('محتاجين إذن الموقع عشان تبان على الخريطة وتشوف مكان التاني.',
+                                        'We need your location permission so you show on the map and see the other person.'),
+                                style:
+                                    const TextStyle(fontSize: 11.5, color: C.ink),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () async {
+                                if (locationService.deniedForever) {
+                                  await locationService.openSettings();
+                                  return;
+                                }
+                                await locationService.useDevice();
+                                if (!mounted) return;
+                                if (locationService.permissionDenied) {
+                                  toast(
+                                      context,
+                                      T('لسه محتاجين إذن الموقع من إعدادات الموبايل',
+                                          'We still need the location permission from the phone settings'));
+                                  return;
+                                }
+                                await _push();
+                              },
+                              child: Text(locationService.deniedForever
+                                  ? T('الإعدادات', 'Settings')
+                                  : T('اسمح بالموقع', 'Allow location')),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (_pushError != null)
                       Container(
                         margin: const EdgeInsets.only(bottom: 6),
@@ -374,6 +495,14 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           child: Text(etaText,
                               style: const TextStyle(fontSize: 11.5, color: C.ink)),
                         ),
+                        if (mine != null && target != null)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8)),
+                            onPressed: () => _openDirections(mine!, target!),
+                            icon: const Icon(Icons.directions, size: 16),
+                            label: Text(T('الاتجاهات', 'Directions')),
+                          ),
                       ],
                     ),
                   ),
@@ -397,6 +526,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                             return;
                           }
                           if (!mounted) return;
+                          sharingService.noteResumed(widget.ride.id);
                           setState(() => _stopped = false);
                           _timer ??=
                               Timer.periodic(const Duration(seconds: 15), (_) => _push());
@@ -408,6 +538,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                                   'Sharing is back on, your place shows again'));
                         }
                       : () async {
+                          sharingService.noteStopped(widget.ride.id);
                           setState(() => _stopped = true);
                           _timer?.cancel();
                           try {
@@ -458,11 +589,11 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           _rideOver
                               ? T('الرحلة خلصت، الخريطة بتتوقف هنا',
                                   'The ride has ended, the map stops here')
-                              : theirs == null
+                              : target == null
                                   ? T('مستنيين موقع ${widget.counterpartName}...',
                                       'Waiting for ${widget.counterpartName}...')
-                                  : T('${widget.counterpartName} بيتحرك، بيتحدّث كل شوية',
-                                      '${widget.counterpartName} is moving, updating live'),
+                                  : T('${nameOf(target.userId)} على الخريطة، بيتحدّث كل شوية',
+                                      '${nameOf(target.userId)} is on the map, updating live'),
                           style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700),
                         ),
@@ -476,6 +607,55 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
         },
       ),
     );
+  }
+
+  /// Fetches the driving route when the other person has actually moved (more
+  /// than about 15 m), so the map does not hammer the router for a parked car.
+  void _maybeRoute(LivePoint? mine, LivePoint? target) {
+    if (mine == null || target == null) return;
+    final String key = '${mine.lat.toStringAsFixed(3)},${mine.lng.toStringAsFixed(3)}>'
+        '${target.lat.toStringAsFixed(3)},${target.lng.toStringAsFixed(3)}';
+    if (key == _routeKey) return;
+    _routeKey = key;
+    final double fromLat = mine.lat;
+    final double fromLng = mine.lng;
+    final double toLat = target.lat;
+    final double toLng = target.lng;
+    Future<void>(() async {
+      final rt.RouteLine? found = await _router.route(fromLat, fromLng, toLat, toLng);
+      if (!mounted) return;
+      setState(() {
+        if (found != null) {
+          _route = found;
+        } else {
+          // The router did not answer: the line is drawn straight and the card
+          // says so, instead of pretending to know the road.
+          _route = _router.straight(fromLat, fromLng, toLat, toLng);
+        }
+      });
+    });
+  }
+
+  Future<void> _openDirections(LivePoint mine, LivePoint target) async {
+    final Uri uri = Uri.parse(rt.directionsUrl(
+      fromLat: mine.lat,
+      fromLng: mine.lng,
+      toLat: target.lat,
+      toLng: target.lng,
+    ));
+    try {
+      final bool ok =
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        toast(context,
+            T('مش قادر أفتح تطبيق الخرايط', 'Could not open a maps app'));
+      }
+    } catch (_) {
+      if (mounted) {
+        toast(context,
+            T('مش قادر أفتح تطبيق الخرايط', 'Could not open a maps app'));
+      }
+    }
   }
 
   Future<void> _loadLabels(double lat, double lng) async {
@@ -546,24 +726,54 @@ class _PlaceLabel extends StatelessWidget {
   }
 }
 
-class _Pin extends StatelessWidget {
-  const _Pin({required this.color, required this.icon});
+/// A pin with the person's name under it: two markers on one map are useless if
+/// nobody can tell which is the driver and which is the rider.
+class _PinLabeled extends StatelessWidget {
+  const _PinLabeled({
+    required this.color,
+    required this.icon,
+    required this.name,
+  });
 
   final Color color;
   final IconData icon;
+  final String name;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2.5),
-        boxShadow: <BoxShadow>[
-          BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8),
-        ],
-      ),
-      child: Icon(icon, color: Colors.white, size: 18),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2.5),
+            boxShadow: <BoxShadow>[
+              BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8),
+            ],
+          ),
+          child: Icon(icon, color: Colors.white, size: 17),
+        ),
+        const SizedBox(height: 2),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: C.line),
+          ),
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w700, color: C.ink),
+          ),
+        ),
+      ],
     );
   }
 }

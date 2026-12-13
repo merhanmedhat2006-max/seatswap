@@ -4,6 +4,7 @@ import '../i18n.dart';
 import '../models.dart';
 import '../notify.dart';
 import '../repo.dart';
+import '../sharing.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'admin.dart';
@@ -41,11 +42,15 @@ class _RiderShellState extends State<RiderShell> {
   @override
   void initState() {
     super.initState();
+    // Sharing starts by itself: a booked rider shows on the driver's map
+    // without opening any screen or tapping anything.
+    sharingService.start(widget.repo);
     _hub.start();
   }
 
   @override
   void dispose() {
+    sharingService.stop();
     _hub.dispose();
     super.dispose();
   }
@@ -163,6 +168,20 @@ class DriverShell extends StatefulWidget {
 
 class _DriverShellState extends State<DriverShell> {
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // The driver's phone publishes for the whole active ride, from the moment
+    // the ride goes active, with nothing to switch on.
+    sharingService.start(widget.repo);
+  }
+
+  @override
+  void dispose() {
+    sharingService.stop();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

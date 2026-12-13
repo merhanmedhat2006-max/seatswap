@@ -79,9 +79,13 @@ class _PlaceFieldState extends State<PlaceField> {
   }
 
   void _pick(PlaceSuggestion s) {
-    widget.controller.text = s.isCurrent
+    // Picking the phone's own spot fills in the place the lookup found there,
+    // because the other person reads this text: "الحي الأول، الشروق", not
+    // "موقعي الحالي".
+    final String real = s.name.trim().isEmpty ? s.area.trim() : s.name.trim();
+    widget.controller.text = real.isEmpty
         ? T('موقعي الحالي', 'My current location')
-        : s.line;
+        : (s.area.trim().isEmpty || !s.isCurrent ? real : '$real، ${s.area.trim()}');
     setState(() {
       _open = false;
       _matches = <PlaceSuggestion>[];
