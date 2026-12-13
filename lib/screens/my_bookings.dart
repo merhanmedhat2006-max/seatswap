@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'ride_detail.dart';
 import '../errors.dart';
+import '../placelabel.dart';
 
 class MyBookingsScreen extends StatefulWidget {
   const MyBookingsScreen({super.key, required this.repo});
@@ -186,7 +187,15 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     final StringBuffer text = StringBuffer()
       ..writeln(T('رحلة على SeatSwap', 'A ride on SeatSwap'));
     if (ride != null) {
-      text.writeln('${ride.fromLabel} ← ${ride.toLabel}');
+      // The words that go to whoever she sends this to: a real origin or none.
+      final String origin = await originName(
+          stored: ride.fromLabel, lat: ride.lat, lng: ride.lng);
+      final String dest = placeName(ride.toLabel);
+      if (origin.isNotEmpty) {
+        text.writeln(dest.isEmpty ? origin : '$origin ← $dest');
+      } else if (dest.isNotEmpty) {
+        text.writeln('→ $dest');
+      }
       text.writeln('${dateTimeLabel(ride.departAt)}');
       if (ride.driverName.isNotEmpty) {
         text.writeln('${T('السواق', 'Driver')}: ${ride.driverName}');
@@ -384,13 +393,20 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                           Row(
                             children: <Widget>[
                               Expanded(
-                                child: Text(
-                                  ride == null
-                                      ? b.rideId
-                                      : '${ride.fromLabel} ← ${ride.toLabel}',
-                                  style: const TextStyle(
-                                      fontSize: 14.5, fontWeight: FontWeight.w800),
-                                ),
+                                child: ride == null
+                                    ? Text(b.rideId,
+                                        style: const TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w800))
+                                    : DirectionText(
+                                        from: ride.fromLabel,
+                                        to: ride.toLabel,
+                                        lat: ride.lat,
+                                        lng: ride.lng,
+                                        style: const TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w800),
+                                      ),
                               ),
                               Pill(
                                 text: b.statusLabel,

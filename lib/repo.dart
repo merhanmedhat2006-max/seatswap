@@ -1024,7 +1024,7 @@ class DemoRepo extends SeatRepo {
         id: 'ride-1',
         kind: 'microbus',
         operatorName: 'مشروع الشروق ٧',
-        fromLabel: 'الشروق - الحي الأول',
+        fromLabel: 'موقعي الحالي',
         toLabel: 'الرحاب - البوابة ٤',
         stops: <String>['ميدان الشروق', 'الحي الأول', 'الرحاب البوابة ٤'],
         departAt: at(now.hour, now.minute + 12),

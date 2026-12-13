@@ -6,6 +6,7 @@ import 'i18n.dart';
 import 'location.dart';
 import 'placesearch.dart';
 import 'theme.dart';
+import 'placelabel.dart';
 
 /// A text field that suggests places as the user types, like inDrive.
 ///
@@ -86,24 +87,38 @@ class _PlaceFieldState extends State<PlaceField> {
 
   void _pick(PlaceSuggestion s) {
     // Picking the phone's own spot fills in the place the lookup found there,
-    // because the other person reads this text: "الحي الأول، الشروق", not
-    // "موقعي الحالي".
-    final String real = s.name.trim().isEmpty ? s.area.trim() : s.name.trim();
-    // A real place, because the other side reads this text. The placeholder is
-    // only kept when the lookup gave nothing at all.
-    widget.controller.text = real.isEmpty
-        ? T('موقعي الحالي', 'My current location')
-        : (s.area.trim().isEmpty || !s.isCurrent ? real : '$real، ${s.area.trim()}');
-    if (s.isCurrent && real.isEmpty) {
-      // Nothing came back for the lookup: name the area the app already knows.
-      widget.controller.text = locationService.label;
+    // because the other person reads this text: "الحي الأول، الشروق", never
+    // "موقعي الحالي" and never a coordinate.
+    final String real = placeName(s.name).isEmpty ? placeName(s.area) : placeName(s.name);
+    final String area = placeName(s.area);
+    String text = real;
+    if (real.isEmpty) {
+      // Nothing came back for the lookup: only a place the phone actually
+      // resolved for its fix may stand in, and otherwise nothing does.
+      text = locationService.isReal ? placeName(locationService.label) : '';
+    } else if (s.isCurrent && area.isNotEmpty && area != real) {
+      text = '$real، $area';
     }
+    widget.controller.text = text;
     setState(() {
       _open = false;
       _matches = <PlaceSuggestion>[];
     });
     _focus.unfocus();
     widget.onPicked?.call(s.lat, s.lng);
+  }
+
+  /// The pinned row's title. It is the name that ends up in the direction, so
+  /// it is the place the lookup found here; "my current location" only stands
+  /// in when nothing at all came back.
+  String _rowTitle(PlaceSuggestion s) {
+    if (!s.isCurrent) return s.name;
+    final String found = placeName(s.name);
+    if (found.isNotEmpty) return found;
+    final String known =
+        locationService.isReal ? placeName(locationService.label) : '';
+    if (known.isNotEmpty) return known;
+    return T('موقعي الحالي', 'My current location');
   }
 
   @override
@@ -155,9 +170,7 @@ class _PlaceFieldState extends State<PlaceField> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
                                 Text(
-                                  s.isCurrent
-                                      ? T('موقعي الحالي', 'My current location')
-                                      : s.name,
+                                  _rowTitle(s),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

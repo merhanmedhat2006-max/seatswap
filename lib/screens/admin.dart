@@ -7,6 +7,7 @@ import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../errors.dart';
+import '../placelabel.dart';
 
 /// Admin view: driver licence verification and a quick read on the network.
 class AdminScreen extends StatefulWidget {
@@ -269,9 +270,12 @@ class _AdminScreenState extends State<AdminScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
-                                  Text('${r.fromLabel} ← ${r.toLabel}',
+                                  DirectionText(
+                                      from: r.fromLabel,
+                                      to: r.toLabel,
+                                      lat: r.lat,
+                                      lng: r.lng,
                                       maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w700)),

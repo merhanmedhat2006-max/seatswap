@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'map_picker.dart';
 import '../errors.dart';
+import '../placelabel.dart';
 
 class RiderHome extends StatefulWidget {
   const RiderHome({super.key, required this.repo, required this.onOpenRide});
@@ -413,11 +414,13 @@ class RideCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      '${ride.fromLabel} ← ${ride.toLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                    DirectionText(
+                      from: ride.fromLabel,
+                      to: ride.toLabel,
+                      lat: ride.lat,
+                      lng: ride.lng,
+                      style: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 2),
                     Text(

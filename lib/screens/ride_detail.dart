@@ -14,6 +14,7 @@ import 'payment_sheet.dart';
 import '../errors.dart';
 import '../fare.dart';
 import '../placesearch.dart';
+import '../placelabel.dart';
 
 class RideDetailScreen extends StatefulWidget {
   const RideDetailScreen({super.key, required this.repo, required this.ride});
@@ -65,19 +66,18 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
 
   /// The rider's pickup is where they are when they book: that is the point
   /// the fare is measured from, and it is stored with the booking.
-  /// The pickup label the other side reads. It has to be a place: the words
-  /// "موقعي الحالي" mean nothing to a driver. If the lookup fails, the stored
-  /// area label stands in, and only then a plain description of the point.
+  /// The pickup label the other side reads. It has to be a place: a driver
+  /// cannot pick anybody up from "my current location", and a coordinate is
+  /// not a place either. When nothing resolves, the booking carries no pickup
+  /// line at all and the driver's row simply drops it.
   Future<String> _pickupLabel() async {
     final String real =
         await PlaceSearch().placeNameFor(locationService.lat, locationService.lng);
-    if (real.isNotEmpty) return real;
-    final String saved = locationService.label.trim();
-    if (saved.isNotEmpty && saved != 'موقعي الحالي' && saved != 'موقعك الحالي') {
-      return saved;
-    }
-    return T('مكان قريب من ${locationService.lat.toStringAsFixed(3)}، ${locationService.lng.toStringAsFixed(3)}',
-        'a spot near ${locationService.lat.toStringAsFixed(3)}, ${locationService.lng.toStringAsFixed(3)}');
+    final String found = placeName(real);
+    if (found.isNotEmpty) return found;
+    // The label the phone resolved for a real fix is a place too; the city
+    // default is not her spot, so it is not used here.
+    return locationService.isReal ? placeName(locationService.label) : '';
   }
 
   Future<Quote> _quote() async {
@@ -293,8 +293,14 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Text('${ride.fromLabel} ← ${ride.toLabel}',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                      DirectionText(
+                        from: ride.fromLabel,
+                        to: ride.toLabel,
+                        lat: ride.lat,
+                        lng: ride.lng,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         '${dateTimeLabel(ride.departAt)} · ${relativeMinutes(ride.departAt)}',

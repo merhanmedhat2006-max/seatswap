@@ -12,6 +12,7 @@ import '../errors.dart';
 import '../place_field.dart';
 import '../location.dart';
 import '../placesearch.dart';
+import '../placelabel.dart';
 
 class DriverRidesScreen extends StatefulWidget {
   const DriverRidesScreen({super.key, required this.repo});
@@ -347,8 +348,13 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
           Row(
             children: <Widget>[
               Expanded(
-                child: Text('${ride.fromLabel} ← ${ride.toLabel}',
-                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                child: DirectionText(
+                    from: ride.fromLabel,
+                    to: ride.toLabel,
+                    lat: ride.lat,
+                    lng: ride.lng,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w800)),
               ),
               if (ride.status == 'scheduled' || ride.status == 'boarding')
                 IconButton(
@@ -519,7 +525,11 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text('${widget.ride.fromLabel} ← ${widget.ride.toLabel}',
+                      DirectionText(
+                          from: widget.ride.fromLabel,
+                          to: widget.ride.toLabel,
+                          lat: widget.ride.lat,
+                          lng: widget.ride.lng,
                           style: const TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
@@ -703,9 +713,9 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                             '${b.pickedUp ? ' · ${T('اتحركنا', 'set off')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),
-                  if (b.pickupLabel.isNotEmpty)
+                  if (placeName(b.pickupLabel).isNotEmpty)
                     Text(
-                      '${T('بيصعد من', 'Picks up at')}: ${b.pickupLabel}',
+                      '${T('بيصعد من', 'Picks up at')}: ${placeName(b.pickupLabel)}',
                       style: const TextStyle(fontSize: 10.5, color: C.muted),
                     ),
                   // The driver sees the same breakdown the rider agreed to: the
