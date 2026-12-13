@@ -254,7 +254,10 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                             point: LatLng(p.lat, p.lng),
                             width: 150,
                             height: 34,
-                            alignment: Alignment.centerLeft,
+                            // The app is Arabic and right-to-left, so the icon is
+                            // drawn at the right of the label: anchor the right
+                            // edge on the place itself and let the name run left.
+                            alignment: Alignment.centerRight,
                             child: _PlaceLabel(place: p),
                           ),
                       ],
