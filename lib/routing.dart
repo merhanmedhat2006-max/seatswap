@@ -72,6 +72,47 @@ class Router {
     }
   }
 
+  /// The same route through several points: origin, the stops in order, and the
+  /// destination. This is the microbus's own line.
+  Future<RouteLine?> routeThrough(List<LatLng> points) async {
+    if (points.length < 2) return null;
+    try {
+      final String path = points
+          .map((LatLng p) => '${p.longitude},${p.latitude}')
+          .join(';');
+      final Uri uri = Uri.parse(
+          '$_base/$path?overview=full&geometries=geojson&continue_straight=false');
+      final http.Response res = await http
+          .get(uri, headers: <String, String>{'Accept': 'application/json'})
+          .timeout(_timeout);
+      if (res.statusCode != 200) return null;
+      final Map<String, dynamic> body =
+          jsonDecode(res.body) as Map<String, dynamic>;
+      if (body['code'] != 'Ok') return null;
+      final List<dynamic> routes = (body['routes'] as List<dynamic>?) ?? <dynamic>[];
+      if (routes.isEmpty) return null;
+      final Map<String, dynamic> first = routes.first as Map<String, dynamic>;
+      final Map<String, dynamic> geometry =
+          (first['geometry'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final List<dynamic> coords =
+          (geometry['coordinates'] as List<dynamic>?) ?? <dynamic>[];
+      final List<LatLng> line = <LatLng>[
+        for (final dynamic c in coords)
+          LatLng(((c as List<dynamic>)[1] as num).toDouble(),
+              (c[0] as num).toDouble()),
+      ];
+      if (line.length < 2) return null;
+      return RouteLine(
+        points: line,
+        meters: (first['distance'] as num).toDouble(),
+        seconds: (first['duration'] as num).round(),
+        straight: false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The fallback: the straight line between the two points, at 20 km/h, which
   /// is what a microbus does on these roads. Labelled as an estimate in the UI.
   RouteLine straight(double fromLat, double fromLng, double toLat, double toLng) {

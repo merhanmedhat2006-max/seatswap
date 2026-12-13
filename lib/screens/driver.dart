@@ -10,6 +10,8 @@ import '../theme.dart';
 import '../widgets.dart';
 import '../errors.dart';
 import '../place_field.dart';
+import '../location.dart';
+import '../placesearch.dart';
 
 class DriverRidesScreen extends StatefulWidget {
   const DriverRidesScreen({super.key, required this.repo});
@@ -697,6 +699,25 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                             '${b.pickedUp ? ' · ${T('اتحركنا', 'set off')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),
+                  if (b.pickupLabel.isNotEmpty)
+                    Text(
+                      '${T('بيصعد من', 'Picks up at')}: ${b.pickupLabel}',
+                      style: const TextStyle(fontSize: 10.5, color: C.muted),
+                    ),
+                  // The driver sees the same breakdown the rider agreed to: the
+                  // fare, and the detour it includes.
+                  if (b.surcharge > 0)
+                    Text(
+                      T(
+                          '+${b.offrouteKm.toStringAsFixed(1)} كم برّه الخط · +${money(b.surcharge)} · الإجمالي ${money(b.amount)}',
+                          '+${b.offrouteKm.toStringAsFixed(1)} km off the route · +${money(b.surcharge)} · total ${money(b.amount)}'),
+                      style: const TextStyle(fontSize: 10.5, color: C.amber),
+                    )
+                  else if (b.amount > 0)
+                    Text(
+                      T('على الخط · ${money(b.amount)}', 'On the route · ${money(b.amount)}'),
+                      style: const TextStyle(fontSize: 10.5, color: C.green),
+                    ),
                   if (b.paymentMethod.isNotEmpty)
                     Text(
                       '${paymentLabel(b)} · ${paymentStatusLabel(b)}',
@@ -773,6 +794,12 @@ class _NewRideSheetState extends State<NewRideSheet> {
   final TextEditingController _seats = TextEditingController(text: '14');
   String _kind = 'microbus';
   DateTime _departAt = DateTime.now().add(const Duration(hours: 2));
+  // The points behind the two place fields: the line the microbus drives is
+  // built from them, and the fare of every rider is measured against it.
+  double? _fromLat;
+  double? _fromLng;
+  double? _toLat;
+  double? _toLng;
 
   @override
   void initState() {
@@ -787,6 +814,32 @@ class _NewRideSheetState extends State<NewRideSheet> {
   }
   bool _busy = false;
   String? _error;
+
+  /// Origin, the stops in the order they were typed, then the destination. A
+  /// stop the map cannot place is skipped rather than guessed.
+  Future<List<List<double>>?> _routePoints() async {
+    final double fromLat = _fromLat ?? locationService.lat;
+    final double fromLng = _fromLng ?? locationService.lng;
+    final List<List<double>> points = <List<double>>[
+      <double>[fromLat, fromLng],
+    ];
+    final PlaceSearch searcher = PlaceSearch();
+    for (final String stop in _stops.text
+        .split(',')
+        .map((String s) => s.trim())
+        .where((String s) => s.isNotEmpty)) {
+      final List<PlaceSuggestion> found = await searcher.suggest(stop);
+      if (found.isNotEmpty) {
+        points.add(<double>[found.first.lat, found.first.lng]);
+      }
+    }
+    if (_toLat != null && _toLng != null) {
+      points.add(<double>[_toLat!, _toLng!]);
+    } else {
+      return null;
+    }
+    return points.length >= 2 ? points : null;
+  }
 
   @override
   void dispose() {
@@ -851,6 +904,9 @@ class _NewRideSheetState extends State<NewRideSheet> {
         seatsTotal: seats,
         plate: _plate.text.trim(),
         operatorName: _operator.text.trim(),
+        lat: _fromLat ?? locationService.lat,
+        lng: _fromLng ?? locationService.lng,
+        routePoints: await _routePoints(),
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -900,12 +956,20 @@ class _NewRideSheetState extends State<NewRideSheet> {
               controller: _from,
               label: T('من', 'From'),
               hint: T('اكتب اسم المكان', 'Type a place name'),
+              onPicked: (double lat, double lng) {
+                _fromLat = lat;
+                _fromLng = lng;
+              },
             ),
             const SizedBox(height: 10),
             PlaceField(
               controller: _to,
               label: T('إلى', 'To'),
               hint: T('اكتب اسم المكان', 'Type a place name'),
+              onPicked: (double lat, double lng) {
+                _toLat = lat;
+                _toLng = lng;
+              },
             ),
             const SizedBox(height: 10),
             TextField(

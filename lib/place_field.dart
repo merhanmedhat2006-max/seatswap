@@ -17,9 +17,14 @@ class PlaceField extends StatefulWidget {
     required this.controller,
     required this.label,
     this.hint,
+    this.onPicked,
   });
 
   final TextEditingController controller;
+
+  /// The point behind the text, so a ride can store the line it drives rather
+  /// than only the words on the card.
+  final void Function(double lat, double lng)? onPicked;
   final String label;
   final String? hint;
 
@@ -91,6 +96,7 @@ class _PlaceFieldState extends State<PlaceField> {
       _matches = <PlaceSuggestion>[];
     });
     _focus.unfocus();
+    widget.onPicked?.call(s.lat, s.lng);
   }
 
   @override

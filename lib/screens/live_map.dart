@@ -320,6 +320,21 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                     maxZoom: 19,
                     maxNativeZoom: 16,
                   ),
+                  // The line the microbus drives, drawn under everything: the
+                  // same route every rider's fare is measured against.
+                  if (widget.ride.hasRoute)
+                    PolylineLayer(
+                      polylines: <Polyline>[
+                        Polyline(
+                          points: <LatLng>[
+                            for (final List<double> p in widget.ride.routeLine)
+                              LatLng(p[0], p[1]),
+                          ],
+                          strokeWidth: 4,
+                          color: C.navy.withValues(alpha: 0.35),
+                        ),
+                      ],
+                    ),
                   // The actual driving route between the two people, so the
                   // distance on the card is the distance on the map.
                   if (_route != null && _route!.points.length > 1)

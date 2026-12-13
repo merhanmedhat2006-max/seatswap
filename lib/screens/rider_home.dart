@@ -427,6 +427,40 @@ class RideCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11.5, color: C.muted),
                     ),
+                    // The line the microbus drives, drawn small: a rider can
+                    // see at a glance that this ride has a route, and how long
+                    // it is, before opening it.
+                    if (ride.hasRoute) ...<Widget>[
+                      const SizedBox(height: 5),
+                      Row(
+                        children: <Widget>[
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                                color: C.navy, shape: BoxShape.circle),
+                          ),
+                          Expanded(
+                            child: Container(
+                              height: 2,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              color: C.navy.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                                color: C.green, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${T('خط الميكروباص', 'Route')} · ${km(ride.routeKm)}',
+                            style: const TextStyle(fontSize: 10, color: C.muted),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

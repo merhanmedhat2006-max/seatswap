@@ -199,6 +199,8 @@ class Ride {
     this.lat,
     this.lng,
     this.waitlistCount = 0,
+    this.routeLine = const <List<double>>[],
+    this.routeKm = 0,
   });
 
   final String id;
@@ -224,6 +226,13 @@ class Ride {
   final double? lat;
   final double? lng;
   final int waitlistCount;
+
+  /// The line the microbus actually drives, origin -> stops -> destination, as
+  /// [lat, lng] pairs. Empty when the ride has no route yet.
+  final List<List<double>> routeLine;
+  final double routeKm;
+
+  bool get hasRoute => routeLine.length > 1;
 
   int get seatsLeft => math.max(0, seatsTotal - seatsTaken);
 
@@ -274,6 +283,8 @@ class Ride {
       lat: lat,
       lng: lng,
       waitlistCount: waitlistCount ?? this.waitlistCount,
+      routeLine: routeLine,
+      routeKm: routeKm,
     );
   }
 
@@ -304,8 +315,26 @@ class Ride {
       lat: m['lat'] == null ? null : asDouble(m['lat']),
       lng: m['lng'] == null ? null : asDouble(m['lng']),
       waitlistCount: asInt(m['waitlist_count']),
+      routeLine: asRouteLine(m['route_line']),
+      routeKm: asDouble(m['route_km']),
     );
   }
+}
+
+/// route_line comes back from Postgres as a jsonb array of [lat, lng] pairs.
+List<List<double>> asRouteLine(dynamic v) {
+  if (v is! List) return const <List<double>>[];
+  final List<List<double>> out = <List<double>>[];
+  for (final dynamic p in v) {
+    if (p is List && p.length >= 2) {
+      out.add(<double>[asDouble(p[0]), asDouble(p[1])]);
+    } else if (p is Map) {
+      final double a = asDouble(p['lat']);
+      final double b = asDouble(p['lng'] ?? p['lon']);
+      if (a != 0 || b != 0) out.add(<double>[a, b]);
+    }
+  }
+  return out;
 }
 
 class Booking {
@@ -324,6 +353,9 @@ class Booking {
     this.paymentStatus = 'pending',
     this.cancelReason = '',
     this.amount = 0,
+    this.pickupLabel = '',
+    this.offrouteKm = 0,
+    this.surcharge = 0,
   });
 
   final String id;
@@ -338,7 +370,10 @@ class Booking {
   final Ride? ride;
   final String paymentMethod; // '' | cash | wallet | card
   final String paymentStatus;
-  final String cancelReason; // '' or 'seat_removed' // pending | paid | not_connected
+  final String cancelReason; // '' or 'seat_removed'
+  final String pickupLabel;
+  final double offrouteKm;
+  final double surcharge; // pending | paid | not_connected
   final double amount;
 
   bool get isActive => status == 'confirmed' || status == 'waitlisted';
@@ -396,6 +431,9 @@ class Booking {
       paymentStatus: asStr(m['payment_status'], 'pending'),
       cancelReason: asStr(m['cancel_reason']),
       amount: asDouble(m['amount']),
+      pickupLabel: asStr(m['pickup_label']),
+      offrouteKm: asDouble(m['offroute_km']),
+      surcharge: asDouble(m['surcharge']),
       ride: rideRaw is Map ? Ride.fromMap(asMap(rideRaw)) : null,
     );
   }
@@ -447,11 +485,24 @@ class BookResult {
     this.seatNo,
     this.waitlistedCount = 0,
     this.myPosition,
+    this.amount = 0,
+    this.surcharge = 0,
+    this.offrouteKm = 0,
+    this.reason = '',
   });
   final String status;
   final int? seatNo;
   final int waitlistedCount;
   final int? myPosition;
+  final double amount;
+  final double surcharge;
+  final double offrouteKm;
+
+  /// 'fare_changed' or 'quote_required' when the server refused to book at the
+  /// total the rider saw.
+  final String reason;
+
+  bool get needsFreshQuote => reason == 'fare_changed' || reason == 'quote_required';
 }
 
 class CancelOutcome {

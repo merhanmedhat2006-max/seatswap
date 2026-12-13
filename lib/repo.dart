@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'fare.dart';
+import 'routing.dart';
 
 import 'models.dart';
 
@@ -70,7 +74,19 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> setPayment(String bookingId, String method);
 
-  Future<BookResult> book(String rideId);
+  /// Books a seat with the pickup the rider chose and the total they agreed to.
+  /// The server recomputes the fare; a different total comes back as
+  /// reason 'fare_changed' instead of a booking at a new price.
+  Future<BookResult> book(
+    String rideId, {
+    double? pickupLat,
+    double? pickupLng,
+    String? pickupLabel,
+    double? expectedAmount,
+  });
+
+  /// What this rider would pay for this ride, from the server's own arithmetic.
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng);
 
   Future<CancelOutcome> cancel(String bookingId);
 
@@ -90,6 +106,7 @@ abstract class SeatRepo extends ChangeNotifier {
     required String operatorName,
     double? lat,
     double? lng,
+    List<List<double>>? routePoints,
   });
 
   Future<void> setRideStatus(String rideId, String status);
@@ -458,16 +475,62 @@ class SupabaseRepo extends SeatRepo {
   }
 
   @override
-  Future<BookResult> book(String rideId) async {
-    final Map<String, dynamic> res = mapOf(
-        await client.rpc('book_seat', params: <String, dynamic>{'p_ride_id': rideId}));
-    notifyListeners();
-    return BookResult(
-      status: asStr(res['status'], 'confirmed'),
-      seatNo: res['seat_no'] == null ? null : asInt(res['seat_no']),
-      waitlistedCount: asInt(res['waitlisted_count']),
-      myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
-    );
+  Future<BookResult> book(
+    String rideId, {
+    double? pickupLat,
+    double? pickupLng,
+    String? pickupLabel,
+    double? expectedAmount,
+  }) async {
+    try {
+      final Map<String, dynamic> res = mapOf(await client.rpc('book_seat',
+          params: <String, dynamic>{
+            'p_ride_id': rideId,
+            'p_pickup_lat': pickupLat,
+            'p_pickup_lng': pickupLng,
+            'p_pickup_label': pickupLabel,
+            'p_expected_amount': expectedAmount,
+          }));
+      notifyListeners();
+      return BookResult(
+        status: asStr(res['status'], 'confirmed'),
+        seatNo: res['seat_no'] == null ? null : asInt(res['seat_no']),
+        waitlistedCount: asInt(res['waitlisted_count']),
+        myPosition: res['my_position'] == null ? null : asInt(res['my_position']),
+        amount: asDouble(res['amount']),
+        surcharge: asDouble(res['surcharge']),
+        offrouteKm: asDouble(res['offroute_km']),
+      );
+    } catch (e) {
+      final String msg = e.toString();
+      // The server refused the total the rider saw. That is not a failure to
+      // hide: the caller re-quotes and asks again.
+      if (msg.contains('fare_changed') || msg.contains('quote_required')) {
+        return BookResult(
+          status: 'refused',
+          reason: msg.contains('fare_changed') ? 'fare_changed' : 'quote_required',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng) async {
+    if (lat == null || lng == null) return Quote.plain(0);
+    try {
+      final Map<String, dynamic> res = mapOf(await client.rpc('quote_booking',
+          params: <String, dynamic>{
+            'p_ride_id': rideId,
+            'p_pickup_lat': lat,
+            'p_pickup_lng': lng,
+          }));
+      return Quote.fromJson(res);
+    } catch (_) {
+      // Before the migration is applied, or if the call fails, the map screen
+      // falls back to the same arithmetic computed here.
+      return Quote.plain(0);
+    }
   }
 
   @override
@@ -521,7 +584,33 @@ class SupabaseRepo extends SeatRepo {
     required String operatorName,
     double? lat,
     double? lng,
+    List<List<double>>? routePoints,
   }) async {
+    // The line the microbus drives, computed once when the ride is posted and
+    // stored on the ride so every rider is measured against the same road.
+    List<List<double>> line = const <List<double>>[];
+    double routeKm = 0;
+    if (routePoints != null && routePoints.length >= 2) {
+      final RouteLine? found = await Router().routeThrough(<LatLng>[
+        for (final List<double> p in routePoints) LatLng(p[0], p[1]),
+      ]);
+      if (found != null) {
+        line = <List<double>>[
+          for (final LatLng p in found.points) <double>[p.latitude, p.longitude],
+        ];
+        routeKm = double.parse(found.km.toStringAsFixed(2));
+      } else {
+        // No router answer: the straight line through the points is still a
+        // usable route, and the app says it is an estimate.
+        line = routePoints;
+        double total = 0;
+        for (int i = 0; i < routePoints.length - 1; i++) {
+          total += haversineKm(routePoints[i][0], routePoints[i][1],
+              routePoints[i + 1][0], routePoints[i + 1][1]);
+        }
+        routeKm = double.parse(total.toStringAsFixed(2));
+      }
+    }
     final Map<String, dynamic> row = mapOf(await client
         .from('rides')
         .insert(<String, dynamic>{
@@ -538,6 +627,8 @@ class SupabaseRepo extends SeatRepo {
           'plate': plate,
           'lat': lat,
           'lng': lng,
+          'route_line': line.isEmpty ? null : line,
+          'route_km': routeKm,
         })
         .select(rideSelect)
         .single());
@@ -1177,8 +1268,29 @@ class DemoRepo extends SeatRepo {
   }
 
   @override
-  Future<BookResult> book(String rideId) async {
+  Future<BookResult> book(
+    String rideId, {
+    double? pickupLat,
+    double? pickupLng,
+    String? pickupLabel,
+    double? expectedAmount,
+  }) async {
     final Ride ride = _rideById(rideId);
+    final Quote quote = quoteFor(
+      price: ride.price,
+      route: ride.routeLine,
+      pickupLat: pickupLat,
+      pickupLng: pickupLng,
+    );
+    // The same rule as the server: a surcharge cannot be booked without the
+    // total the rider agreed to, and a different total is refused.
+    if (quote.surcharge > 0 && expectedAmount == null) {
+      return BookResult(status: 'refused', reason: 'quote_required');
+    }
+    if (expectedAmount != null &&
+        (expectedAmount - quote.total).abs() > 0.009) {
+      return BookResult(status: 'refused', reason: 'fare_changed');
+    }
     final Booking? existing = _bookings.cast<Booking?>().firstWhere(
           (Booking? b) => b != null && b.rideId == rideId && b.riderId == profile.id && b.isActive,
           orElse: () => null,
@@ -1194,6 +1306,10 @@ class DemoRepo extends SeatRepo {
         riderName: profile.fullName,
         status: 'waitlisted',
         createdAt: DateTime.now(),
+        pickupLabel: pickupLabel ?? '',
+        offrouteKm: quote.offrouteKm,
+        surcharge: quote.surcharge,
+        amount: quote.total,
       ));
       _replaceRide(ride.copyWith(waitlistCount: ride.waitlistCount + 1));
       notifyListeners();
@@ -1217,10 +1333,30 @@ class DemoRepo extends SeatRepo {
       status: 'confirmed',
       createdAt: DateTime.now(),
       seatNo: seat,
+      pickupLabel: pickupLabel ?? '',
+      offrouteKm: quote.offrouteKm,
+      surcharge: quote.surcharge,
+      amount: quote.total,
     ));
     _replaceRide(ride.copyWith(seatsTaken: seat));
     notifyListeners();
-    return BookResult(status: 'confirmed', seatNo: seat);
+    return BookResult(
+        status: 'confirmed',
+        seatNo: seat,
+        amount: quote.total,
+        surcharge: quote.surcharge,
+        offrouteKm: quote.offrouteKm);
+  }
+
+  @override
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng) async {
+    final Ride ride = _rideById(rideId);
+    return quoteFor(
+      price: ride.price,
+      route: ride.routeLine,
+      pickupLat: lat,
+      pickupLng: lng,
+    );
   }
 
   @override
@@ -1335,7 +1471,16 @@ class DemoRepo extends SeatRepo {
     required String operatorName,
     double? lat,
     double? lng,
+    List<List<double>>? routePoints,
   }) async {
+    // The demo has no router, so the line is the points themselves: the demo
+    // ride card and the surcharge preview still have something to draw and
+    // measure against.
+    final List<List<double>> line = routePoints ?? const <List<double>>[];
+    double routeKm = 0;
+    for (int i = 0; i < line.length - 1; i++) {
+      routeKm += haversineKm(line[i][0], line[i][1], line[i + 1][0], line[i + 1][1]);
+    }
     final Ride ride = Ride(
       id: 'ride-${DateTime.now().microsecondsSinceEpoch}',
       kind: kind,
@@ -1355,6 +1500,8 @@ class DemoRepo extends SeatRepo {
       driverRatingCount: profile.ratingCount,
       lat: lat,
       lng: lng,
+      routeLine: line,
+      routeKm: double.parse(routeKm.toStringAsFixed(2)),
     );
     _rides.add(ride);
     notifyListeners();

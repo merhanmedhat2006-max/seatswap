@@ -12,6 +12,7 @@ import 'chat.dart';
 import 'live_map.dart';
 import 'payment_sheet.dart';
 import '../errors.dart';
+import '../fare.dart';
 
 class RideDetailScreen extends StatefulWidget {
   const RideDetailScreen({super.key, required this.repo, required this.ride});
@@ -58,22 +59,115 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
     }
   }
 
+  /// The rider's pickup is where they are when they book: that is the point
+  /// the fare is measured from, and it is stored with the booking.
+  Future<Quote> _quote() async {
+    final double lat = locationService.lat;
+    final double lng = locationService.lng;
+    final Quote fromServer =
+        await widget.repo.quoteBooking(widget.ride.id, lat, lng);
+    if (fromServer.fromServer || fromServer.price > 0) return fromServer;
+    return quoteFor(
+      price: widget.ride.price,
+      route: widget.ride.routeLine,
+      pickupLat: lat,
+      pickupLng: lng,
+    );
+  }
+
+  /// Shows what the ride costs before anything is booked, and asks for a yes.
+  Future<bool> _confirm(Quote q, {bool changed = false}) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(changed
+            ? T('السعر اتغير', 'The fare changed')
+            : T('تأكيد الحجز', 'Confirm booking')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              changed
+                  ? T('السعر الجديد اللي هيتم الحجز بيه:', 'This is the new total:')
+                  : T('الإجمالي اللي هتدفعه:', 'What you will pay:'),
+              style: const TextStyle(fontSize: 12.5, color: C.muted),
+            ),
+            const SizedBox(height: 8),
+            Text(quoteLine(q),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            if (!q.onRoute) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                T('المكان اللي انتي فيه بعيد عن خط الميكروباص، فالسعر زاد بالمسافة الزيادة.',
+                    'Your pickup is off the microbus line, so the fare covers the extra distance.'),
+                style: const TextStyle(fontSize: 11.5, color: C.muted),
+              ),
+            ],
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(T('رجوع', 'Back'))),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(T('احجز', 'Book'))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _book() async {
     setState(() => _busy = true);
     try {
-      final BookResult res = await widget.repo.book(widget.ride.id);
+      Quote q = await _quote();
+      if (!mounted) return;
+      if (!await _confirm(q)) return;
+
+      BookResult res = await widget.repo.book(
+        widget.ride.id,
+        pickupLat: locationService.lat,
+        pickupLng: locationService.lng,
+        pickupLabel: locationService.label,
+        expectedAmount: q.total,
+      );
+
+      // The server refused the total she agreed to: show the new one and ask
+      // again rather than booking at a price she never saw.
+      if (res.needsFreshQuote) {
+        q = await _quote();
+        if (!mounted) return;
+        if (!await _confirm(q, changed: true)) return;
+        res = await widget.repo.book(
+          widget.ride.id,
+          pickupLat: locationService.lat,
+          pickupLng: locationService.lng,
+          pickupLabel: locationService.label,
+          expectedAmount: q.total,
+        );
+        if (res.needsFreshQuote) {
+          if (mounted) {
+            toast(context,
+                T('السعر بيتغير، جرب تاني بعد شوية', 'The fare keeps changing, try again in a moment'));
+          }
+          return;
+        }
+      }
       if (!mounted) return;
       toast(
         context,
         res.status == 'confirmed'
-            ? T('تم الحجز، كرسي رقم ${res.seatNo ?? ''}', 'Booked, seat ${res.seatNo ?? ''}')
+            ? T('تم الحجز، كرسي رقم ${res.seatNo ?? ''} · ${money(res.amount)}',
+                'Booked, seat ${res.seatNo ?? ''} · ${money(res.amount)}')
             : T('الرحلة ممتلئة، انتي في قائمة الانتظار',
                 'Ride is full, you are on the waitlist'),
       );
       await _load();
       final Booking? booked = _booking;
       if (res.status == 'confirmed' && booked != null && booked.paymentMethod.isEmpty && mounted) {
-        final String? method = await showPaymentSheet(context, widget.ride.price);
+        final String? method = await showPaymentSheet(context, res.amount > 0 ? res.amount : widget.ride.price);
         if (method != null) {
           await widget.repo.setPayment(booked.id, method);
           await _load();
@@ -334,6 +428,33 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                   path: ride.driverVehiclePath,
                 ),
                 const SizedBox(height: 20),
+                if (_booking == null)
+                  Builder(builder: (BuildContext context) {
+                    final Quote preview = quoteFor(
+                      price: ride.price,
+                      route: ride.routeLine,
+                      pickupLat: locationService.lat,
+                      pickupLng: locationService.lng,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(preview.onRoute
+                                  ? Icons.route_outlined
+                                  : Icons.alt_route,
+                              size: 16,
+                              color: preview.onRoute ? C.green : C.amber),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(quoteLine(preview),
+                                style: const TextStyle(
+                                    fontSize: 12.5, color: C.ink)),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 if (_booking == null)
                   FilledButton.icon(
                     onPressed: _busy || !ride.isOpen ? null : _book,
