@@ -144,12 +144,15 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                 'المسافة بينكم ${km(apart)} · تقدير الوصول ~$mins دقيقة (تقدير تقريبي: خط مستقيم على سرعة متوسطة 20 كم/س)',
                 '${km(apart)} apart · arrival in ~$mins min (rough estimate: straight line at 20 km/h average)');
           }
+          // Nobody has shared a position yet: open on the ride's own area, not
+          // on wherever this phone happens to be. A driver in Cairo opening a
+          // Zagazig ride has to see Zagazig.
           final LivePoint center = theirs ??
               mine ??
               LivePoint(
                 userId: 'me',
-                lat: locationService.lat,
-                lng: locationService.lng,
+                lat: widget.ride.lat ?? locationService.lat,
+                lng: widget.ride.lng ?? locationService.lng,
                 updatedAt: DateTime.now(),
               );
           if (_firstFix && snapshot.hasData) {

@@ -79,7 +79,10 @@ class PlaceFinder {
     // One label per place: the Arabic and English articles describe the same
     // building, and two labels on one pin is noise.
     final Map<String, MapPlace> unique = <String, MapPlace>{};
+    final Set<String> names = <String>{};
     for (final MapPlace p in found) {
+      if (names.contains(p.name)) continue;
+      names.add(p.name);
       final String dedupe = '${p.lat.toStringAsFixed(3)},${p.lng.toStringAsFixed(3)}';
       final MapPlace? existing = unique[dedupe];
       if (existing == null || _rank(p.kind) < _rank(existing.kind)) {
@@ -121,6 +124,10 @@ class PlaceFinder {
       'gsprimary': 'all',
       'format': 'json',
       'formatversion': '2',
+      // Wikipedia only sends CORS headers to anonymous browser requests when
+      // the caller asks for it. Without this the browser refuses the answer
+      // and the map shows no landmarks at all.
+      'origin': '*',
     });
     final http.Response res = await http.get(uri, headers: <String, String>{
       'Accept': 'application/json',
