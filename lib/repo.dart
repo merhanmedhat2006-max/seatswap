@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'fare.dart';
+import 'sharing_link.dart';
 import 'routing.dart';
 
 import 'models.dart';
@@ -71,6 +72,15 @@ abstract class SeatRepo extends ChangeNotifier {
   /// Turns this user's own location sharing back on for the ride. A stop is
   /// remembered per ride, so a rider or driver who stopped can start again.
   Future<void> resumeSharing(String rideId);
+
+  /// Mints the live tracking link for this ride. The consent line has already
+  /// been shown when this is called; the token comes back once, here.
+  Future<RideShare?> createRideShare(String rideId);
+
+  /// The live link this person already has for the ride, if any.
+  Future<ShareState?> myRideShare(String rideId);
+
+  Future<bool> revokeRideShare(String shareId);
 
   Future<void> setPayment(String bookingId, String method);
 
@@ -817,6 +827,57 @@ class SupabaseRepo extends SeatRepo {
     // stamps updated_at.
     await client.rpc('push_location',
         params: <String, dynamic>{'p_ride_id': rideId, 'p_lat': lat, 'p_lng': lng});
+  }
+
+  @override
+  Future<RideShare?> createRideShare(String rideId) async {
+    try {
+      final Map<String, dynamic> res = mapOf(await client.rpc('create_ride_share',
+          params: <String, dynamic>{
+            'p_ride_id': rideId,
+            'p_consent_to_share_my_location': true,
+          }));
+      final String token = asStr(res['token']);
+      if (token.isEmpty) return null;
+      return RideShare(
+        shareId: asStr(res['share_id']),
+        token: token,
+        expiresAt: res['expires_at'] == null
+            ? null
+            : asDate(res['expires_at'], DateTime.now()),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<ShareState?> myRideShare(String rideId) async {
+    try {
+      final Map<String, dynamic> res = mapOf(await client.rpc('my_ride_share',
+          params: <String, dynamic>{'p_ride_id': rideId}));
+      final String id = asStr(res['share_id']);
+      if (id.isEmpty) return null;
+      return ShareState(
+        shareId: id,
+        expiresAt: res['expires_at'] == null
+            ? null
+            : asDate(res['expires_at'], DateTime.now()),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> revokeRideShare(String shareId) async {
+    try {
+      return await client.rpc('revoke_ride_share',
+              params: <String, dynamic>{'p_share_id': shareId}) ==
+          true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -1783,6 +1844,15 @@ class DemoRepo extends SeatRepo {
         userId: profile.id, lat: lat, lng: lng, updatedAt: DateTime.now()));
     _locFor(rideId).add(List<LivePoint>.from(list));
   }
+
+  @override
+  Future<RideShare?> createRideShare(String rideId) async => null;
+
+  @override
+  Future<ShareState?> myRideShare(String rideId) async => null;
+
+  @override
+  Future<bool> revokeRideShare(String shareId) async => false;
 
   @override
   Future<void> setPayment(String bookingId, String method) async {

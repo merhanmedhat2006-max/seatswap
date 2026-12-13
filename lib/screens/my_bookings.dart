@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import '../sharing_link.dart';
 
 import '../i18n.dart';
 import '../models.dart';
@@ -21,6 +22,9 @@ class MyBookingsScreen extends StatefulWidget {
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Map<String, int> _unread = <String, int>{};
+  /// The live tracking link for this booking's ride, if one exists. Kept here
+  /// so the revoke button sits next to the share button.
+  ShareState? _share;
   /// A booking is past once its ride is finished or cancelled, or the booking
   /// itself is closed. Past rides stay as history, behind a collapsed section.
   bool _isPast(Booking b) {
@@ -138,6 +142,44 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     );
   }
 
+  /// The consent line she has to see before a link that shows her live place
+  /// exists at all.
+  Future<bool> _consentToShare() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(T('لينك متابعة لايف', 'A live tracking link')),
+        content: Text(
+          T('أي حد معاه اللينك يقدر يشوف مكانك لايف لحد ما توقف أو تلغي أو الرحلة تخلص (٢٤ ساعة كحد أقصى).',
+              'Anyone with the link can see your live location until you stop, revoke it, or the ride ends (24 hours at most).'),
+          style: const TextStyle(fontSize: 13, height: 1.5),
+        ),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(T('لا', 'No'))),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(T('موافقة', 'Agree'))),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _revokeShare() async {
+    final ShareState? live = _share;
+    if (live == null) return;
+    final bool ok = await widget.repo.revokeRideShare(live.shareId);
+    if (!mounted) return;
+    if (ok) setState(() => _share = null);
+    toast(
+        context,
+        ok
+            ? T('اللينك اتلغى، محدش يقدر يتابع مكانك', 'The link is revoked, nobody can follow you now')
+            : T('مش قادر ألغي اللينك دلوقتي', 'Could not revoke the link right now'));
+  }
+
   /// A plain text summary through the phone's own share sheet.
   Future<void> _shareBooking(Booking b) async {
     final Ride? ride = b.ride;
@@ -163,6 +205,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       }
     }
     if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
+    // The live tracking link: minted only after she agrees to the consent line,
+    // and it goes in the message as text so she still chooses who gets it.
+    final ShareState? existing = _share;
+    RideShare? link;
+    if (existing == null) {
+      if (!await _consentToShare()) return;
+      link = await widget.repo.createRideShare(b.rideId);
+      if (link != null && mounted) {
+        setState(() => _share = ShareState(shareId: link!.shareId, expiresAt: link.expiresAt));
+      }
+    }
+    if (link != null) {
+      text.writeln('');
+      text.writeln(T('تابع الرحلة لايف من اللينك ده:', 'Follow the ride live here:'));
+      text.writeln(link.url);
+    }
     // She sees exactly what will go out before it goes: the share sheet opens
     // only after she confirms the words.
     final String body = text.toString().trim();
@@ -404,6 +462,18 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                 label: Text(T('شارك الرحلة', 'Share the ride'),
                                     style: const TextStyle(fontSize: 12.5)),
                               ),
+                              // Killing the link sits right next to the button
+                              // that made it: she should not have to hunt for it.
+                              if (_share != null)
+                                TextButton.icon(
+                                  onPressed: _revokeShare,
+                                  icon: const Icon(Icons.link_off, size: 18,
+                                      color: C.red),
+                                  label: Text(
+                                      T('إلغاء اللينك', 'Revoke the link'),
+                                      style: const TextStyle(
+                                          fontSize: 12.5, color: C.red)),
+                                ),
                             ],
                           ),
                           Row(

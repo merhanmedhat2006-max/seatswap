@@ -11,6 +11,7 @@ import 'models.dart';
 import 'repo.dart';
 import 'screens/auth.dart';
 import 'screens/shells.dart';
+import 'screens/public_track.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'errors.dart';
@@ -103,6 +104,15 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
     }
   }
 
+  /// A link like .../seatswap/#t=<token> opens the public tracking page for
+  /// anyone, signed in or not. The token travels in the fragment, which no
+  /// server ever receives.
+  String? get _shareToken {
+    final String frag = Uri.base.fragment;
+    if (frag.startsWith('t=') && frag.length > 2) return frag.substring(2);
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -126,7 +136,9 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: _home(),
+          home: _shareToken == null
+              ? _home()
+              : PublicTrackScreen(token: _shareToken!),
         );
       },
     );
