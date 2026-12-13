@@ -66,7 +66,12 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
     super.initState();
     if (!_rideOver) {
       _push();
-      _timer = Timer.periodic(const Duration(seconds: 15), (_) => _push());
+      _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+        _push();
+        // Boarding happens while this map is open: re-read the manifest so the
+        // card moves to the next rider as soon as one is marked as boarded.
+        _loadRiders();
+      });
     }
     _loadRiders();
     // Landmarks are fetched straight away from the ride's own area: waiting for
@@ -175,11 +180,19 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           // than an average of the whole car. Without a position of my own
           // there is no leg to measure, and the card says so instead of
           // picking a rider at random.
+          final Set<String> boarded = _riders
+              .where((Booking b) => b.pickedUp)
+              .map((Booking b) => b.riderId)
+              .toSet();
           LivePoint? target;
           if (iAmDriver) {
+            // The next pickup is the nearest rider who has not boarded yet. As
+            // soon as that one is marked as boarded this recomputes and the card
+            // moves to the next, without anyone touching the map.
             if (mine != null) {
               double best = double.infinity;
               for (final LivePoint p in riderPoints) {
+                if (boarded.contains(p.userId)) continue;
                 final double d =
                     rt.distanceMeters(mine.lat, mine.lng, p.lat, p.lng);
                 if (d < best) {
@@ -191,8 +204,10 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           } else {
             target = driverPoint;
           }
-          final int otherRiders =
-              riderPoints.where((LivePoint p) => p.userId != target?.userId).length;
+          final int otherRiders = riderPoints
+              .where((LivePoint p) =>
+                  p.userId != target?.userId && !boarded.contains(p.userId))
+              .length;
           String nameOf(String userId) {
             if (userId == me) return T('أنت', 'You');
             if (userId == widget.ride.driverId) return widget.counterpartName;
@@ -208,14 +223,28 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
           String? etaText;
           if (route != null && target != null) {
             etaText = route.straight
-                ? T(
-                    'أقرب راكب: ${nameOf(target.userId)} · المسافة على الخط المستقيم ${km(route.km)} · تقدير الوصول ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
-                    'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
-                : T(
-                    'أقرب راكب: ${nameOf(target.userId)} · المسافة بالطريق ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة'
-                        '${otherRiders > 0 ? ' · و$otherRiders راكب كمان على الخريطة' : ''}',
-                    'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} by road · arrival in ~${route.minutes} min'
-                        '${otherRiders > 0 ? ' · $otherRiders more riders on the map' : ''}');
+                ? iAmDriver
+                    ? T(
+                        'أقرب راكب: ${nameOf(target.userId)} · ${km(route.km)} على الخط المستقيم · ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
+                        'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
+                    : T(
+                        'بينك وبين ${nameOf(target.userId)} ${km(route.km)} على الخط المستقيم · ~${route.minutes} دقيقة (الطريق مش بيتحسب دلوقتي)',
+                        '${km(route.km)} between you and ${nameOf(target.userId)} as the crow flies · ~${route.minutes} min (route unavailable right now)')
+                : iAmDriver
+                    ? T(
+                        'أقرب راكب: ${nameOf(target.userId)} · ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة'
+                            '${otherRiders > 0 ? ' · و$otherRiders راكب كمان على الخريطة' : ''}',
+                        'Nearest rider: ${nameOf(target.userId)} · ${km(route.km)} · arrival in ~${route.minutes} min'
+                            '${otherRiders > 0 ? ' · $otherRiders more riders on the map' : ''}')
+                    : T(
+                        'بينك وبين ${nameOf(target.userId)} ${km(route.km)} · الوصول بعد ~${route.minutes} دقيقة',
+                        '${km(route.km)} between you and ${nameOf(target.userId)} · arrival in ~${route.minutes} min');
+          } else if (iAmDriver && mine != null && riderPoints.isNotEmpty &&
+              riderPoints.every((LivePoint p) => boarded.contains(p.userId))) {
+            // Everyone sharing has already boarded: there is no next pickup to
+            // measure, and saying that is better than an empty card.
+            etaText = T('كل الركاب اللي على الخريطة صعدوا',
+                'Every rider on the map has boarded');
           } else if (mine != null && target != null) {
             final double apart =
                 rt.distanceMeters(mine.lat, mine.lng, target.lat, target.lng);
