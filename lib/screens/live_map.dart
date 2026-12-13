@@ -105,26 +105,26 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       return;
     }
     try {
-      try {
-        await widget.repo
-            .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
-      } catch (e) {
-        // A stop from an earlier visit to this screen is not a wall: sharing is
-        // turned back on and the ping goes through once more. Only a second
-        // refusal is reported.
-        if (!e.toString().contains('sharing_stopped')) rethrow;
-        await widget.repo.resumeSharing(widget.ride.id);
-        await widget.repo
-            .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
-        if (mounted) setState(() => _stopped = false);
-      }
+      await widget.repo
+          .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
       if (mounted && _pushError != null) setState(() => _pushError = null);
     } catch (e) {
-      // A refused ping is not silent, but it is also not the server's own words:
-      // the sentence below is the one she reads.
-      if (e.toString().contains('sharing_stopped') && mounted) {
-        setState(() => _stopped = true);
+      if (e.toString().contains('sharing_stopped')) {
+        // Sharing was stopped on purpose. It is never turned back on by itself:
+        // that is her decision, taken with the button, so the pings stop here and
+        // the button reads "شارك موقعي".
+        _timer?.cancel();
+        _timer = null;
+        if (mounted) {
+          setState(() {
+            _stopped = true;
+            _pushError = null;
+          });
+        }
+        return;
       }
+      // A refused ping is not silent, but it is not the server's own words
+      // either: the sentence below is the one she reads.
       if (mounted) setState(() => _pushError = friendly(e));
     }
   }
