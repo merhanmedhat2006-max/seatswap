@@ -39,6 +39,7 @@ class RiderShell extends StatefulWidget {
 
 class _RiderShellState extends State<RiderShell> {
   int _index = 0;
+  int _bookingsEpoch = 0;
   late final NotifyHub _hub = NotifyHub(widget.repo);
 
   @override
@@ -110,7 +111,9 @@ class _RiderShellState extends State<RiderShell> {
           setState(() {});
         },
       ),
-      MyBookingsScreen(repo: widget.repo),
+      // A key that changes when the tab is picked, so a booking made a moment
+      // ago is in the list the moment she opens it, not only after a restart.
+      MyBookingsScreen(key: ValueKey<int>(_bookingsEpoch), repo: widget.repo),
       CampusScreen(repo: widget.repo),
       ProfileScreen(
         repo: widget.repo,
@@ -143,7 +146,10 @@ class _RiderShellState extends State<RiderShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (int i) => setState(() => _index = i),
+        onDestinationSelected: (int i) => setState(() {
+          if (i == 1) _bookingsEpoch++;
+          _index = i;
+        }),
         backgroundColor: Colors.white,
         indicatorColor: C.cyan.withValues(alpha: 0.14),
         destinations: <NavigationDestination>[
