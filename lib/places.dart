@@ -13,6 +13,7 @@ class MapPlace {
     required this.lng,
     required this.kind,
     required this.meters,
+    this.lang = 'ar',
   });
 
   final String name;
@@ -22,6 +23,9 @@ class MapPlace {
   /// university | hospital | mall | square | industrial | landmark
   final String kind;
   final int meters;
+
+  /// Which Wikipedia answered: 'ar' names are the ones people here use.
+  final String lang;
 
   String get kindKey {
     switch (kind) {
@@ -76,41 +80,32 @@ class PlaceFinder {
       // rider needs to see.
     }
 
-    // One label per place: the Arabic and English articles describe the same
-    // building, and two labels on one pin is noise.
-    final Map<String, MapPlace> unique = <String, MapPlace>{};
-    final Set<String> names = <String>{};
+    // One label per place. Arabic and English describe the same building a few
+    // metres apart, and two labels on one pin read as a broken map, so anything
+    // within 400 m of a label already kept is dropped. Arabic wins because the
+    // rider is reading Arabic street names.
+    final List<MapPlace> kept = <MapPlace>[];
     for (final MapPlace p in found) {
-      if (names.contains(p.name)) continue;
-      names.add(p.name);
-      final String dedupe = '${p.lat.toStringAsFixed(3)},${p.lng.toStringAsFixed(3)}';
-      final MapPlace? existing = unique[dedupe];
-      if (existing == null || _rank(p.kind) < _rank(existing.kind)) {
-        unique[dedupe] = p;
+      final String name = p.name.trim();
+      if (name.isEmpty) continue;
+      if (name.contains('قائمة') || name.startsWith('List of')) continue;
+      if (name.contains('محافظة') || name.contains('Governorate')) continue;
+      bool near = false;
+      for (final MapPlace k in kept) {
+        final double dLat = (k.lat - p.lat).abs() * 111320;
+        final double dLng = (k.lng - p.lng).abs() * 111320 * 0.86;
+        if (dLat * dLat + dLng * dLng < 400 * 400) {
+          near = true;
+          break;
+        }
       }
+      if (near) continue;
+      kept.add(p);
     }
-    final List<MapPlace> list = unique.values.toList()
-      ..sort((MapPlace a, MapPlace b) => a.meters.compareTo(b.meters));
-    final List<MapPlace> trimmed = list.take(10).toList();
+    kept.sort((MapPlace a, MapPlace b) => a.meters.compareTo(b.meters));
+    final List<MapPlace> trimmed = kept.take(8).toList();
     _cache[key] = trimmed;
     return trimmed;
-  }
-
-  int _rank(String kind) {
-    switch (kind) {
-      case 'university':
-        return 0;
-      case 'hospital':
-        return 1;
-      case 'mall':
-        return 2;
-      case 'square':
-        return 3;
-      case 'industrial':
-        return 4;
-      default:
-        return 5;
-    }
   }
 
   Future<List<MapPlace>> _fromWiki(
@@ -158,6 +153,7 @@ class PlaceFinder {
         lng: plng,
         kind: _kindOf(title),
         meters: ((m['dist'] as num?) ?? 0).round(),
+        lang: lang,
       ));
     }
     return out;
