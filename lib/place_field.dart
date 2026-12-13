@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'i18n.dart';
+import 'location.dart';
 import 'placesearch.dart';
 import 'theme.dart';
 
@@ -88,9 +89,15 @@ class _PlaceFieldState extends State<PlaceField> {
     // because the other person reads this text: "الحي الأول، الشروق", not
     // "موقعي الحالي".
     final String real = s.name.trim().isEmpty ? s.area.trim() : s.name.trim();
+    // A real place, because the other side reads this text. The placeholder is
+    // only kept when the lookup gave nothing at all.
     widget.controller.text = real.isEmpty
         ? T('موقعي الحالي', 'My current location')
         : (s.area.trim().isEmpty || !s.isCurrent ? real : '$real، ${s.area.trim()}');
+    if (s.isCurrent && real.isEmpty) {
+      // Nothing came back for the lookup: name the area the app already knows.
+      widget.controller.text = locationService.label;
+    }
     setState(() {
       _open = false;
       _matches = <PlaceSuggestion>[];

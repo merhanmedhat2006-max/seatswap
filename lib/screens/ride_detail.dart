@@ -13,6 +13,7 @@ import 'live_map.dart';
 import 'payment_sheet.dart';
 import '../errors.dart';
 import '../fare.dart';
+import '../placesearch.dart';
 
 class RideDetailScreen extends StatefulWidget {
   const RideDetailScreen({super.key, required this.repo, required this.ride});
@@ -29,6 +30,9 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   WaitlistInfo _waitlist = WaitlistInfo(count: 0);
   bool _busy = false;
   bool _loading = true;
+  /// How many seats this booking takes. One by default; a family or a group
+  /// books together and gets one boarding code for all of them.
+  int _seats = 1;
 
   @override
   void initState() {
@@ -61,14 +65,29 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
 
   /// The rider's pickup is where they are when they book: that is the point
   /// the fare is measured from, and it is stored with the booking.
+  /// The pickup label the other side reads. It has to be a place: the words
+  /// "موقعي الحالي" mean nothing to a driver. If the lookup fails, the stored
+  /// area label stands in, and only then a plain description of the point.
+  Future<String> _pickupLabel() async {
+    final String real =
+        await PlaceSearch().placeNameFor(locationService.lat, locationService.lng);
+    if (real.isNotEmpty) return real;
+    final String saved = locationService.label.trim();
+    if (saved.isNotEmpty && saved != 'موقعي الحالي' && saved != 'موقعك الحالي') {
+      return saved;
+    }
+    return T('مكان قريب من ${locationService.lat.toStringAsFixed(3)}، ${locationService.lng.toStringAsFixed(3)}',
+        'a spot near ${locationService.lat.toStringAsFixed(3)}, ${locationService.lng.toStringAsFixed(3)}');
+  }
+
   Future<Quote> _quote() async {
     final double lat = locationService.lat;
     final double lng = locationService.lng;
     final Quote fromServer =
-        await widget.repo.quoteBooking(widget.ride.id, lat, lng);
+        await widget.repo.quoteBooking(widget.ride.id, lat, lng, seats: _seats);
     if (fromServer.fromServer || fromServer.price > 0) return fromServer;
     return quoteFor(
-      price: widget.ride.price,
+      price: widget.ride.price * _seats,
       route: widget.ride.routeLine,
       pickupLat: lat,
       pickupLng: lng,
@@ -91,6 +110,15 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
               changed
                   ? T('السعر الجديد اللي هيتم الحجز بيه:', 'This is the new total:')
                   : T('الإجمالي اللي هتدفعه:', 'What you will pay:'),
+              style: const TextStyle(fontSize: 12.5, color: C.muted),
+            ),
+            const SizedBox(height: 4),
+            // The arithmetic, not just the number: seats x fare, then any
+            // detour, then the total she is agreeing to.
+            Text(
+              T(
+                  '$_seats مقعد × ${money(widget.ride.price)} = ${money(widget.ride.price * _seats)}',
+                  '$_seats seat(s) × ${money(widget.ride.price)} = ${money(widget.ride.price * _seats)}'),
               style: const TextStyle(fontSize: 12.5, color: C.muted),
             ),
             const SizedBox(height: 8),
@@ -126,11 +154,13 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
       if (!mounted) return;
       if (!await _confirm(q)) return;
 
+      final String pickupLabel = await _pickupLabel();
       BookResult res = await widget.repo.book(
         widget.ride.id,
+        seats: _seats,
         pickupLat: locationService.lat,
         pickupLng: locationService.lng,
-        pickupLabel: locationService.label,
+        pickupLabel: pickupLabel,
         expectedAmount: q.total,
       );
 
@@ -142,9 +172,10 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         if (!await _confirm(q, changed: true)) return;
         res = await widget.repo.book(
           widget.ride.id,
+          seats: _seats,
           pickupLat: locationService.lat,
           pickupLng: locationService.lng,
-          pickupLabel: locationService.label,
+          pickupLabel: pickupLabel,
           expectedAmount: q.total,
         );
         if (res.needsFreshQuote) {
@@ -156,11 +187,26 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         }
       }
       if (!mounted) return;
+      if (res.reason == 'not_enough_seats') {
+        // The seats went while she was choosing: say how many are left and let
+        // her pick again, instead of booking part of a group.
+        setState(() {
+          _seats = res.available > 0 ? res.available : 1;
+        });
+        toast(
+            context,
+            res.available > 0
+                ? T('فاضل ${res.available} مقعد بس على الرحلة دي. قلل العدد وجرب تاني.',
+                    'Only ${res.available} seat(s) left on this ride. Lower the number and try again.')
+                : T('الرحلة اتكملت، مفيش مقاعد فاضلة',
+                    'The ride filled up, there are no seats left'));
+        return;
+      }
       toast(
         context,
         res.status == 'confirmed'
-            ? T('تم الحجز، كرسي رقم ${res.seatNo ?? ''} · ${money(res.amount)}',
-                'Booked, seat ${res.seatNo ?? ''} · ${money(res.amount)}')
+            ? T('تم الحجز، ${res.seatCount} مقعد · ${money(res.amount)}',
+                'Booked, ${res.seatCount} seat(s) · ${money(res.amount)}')
             : T('الرحلة ممتلئة، انتي في قائمة الانتظار',
                 'Ride is full, you are on the waitlist'),
       );
@@ -428,10 +474,43 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                   path: ride.driverVehiclePath,
                 ),
                 const SizedBox(height: 20),
+                if (_booking == null && ride.seatsLeft > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.event_seat_outlined,
+                            size: 18, color: C.navy),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            T('عدد المقاعد', 'Seats'),
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: _seats > 1
+                              ? () => setState(() => _seats -= 1)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text('$_seats',
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w800)),
+                        IconButton(
+                          onPressed: _seats < ride.seatsLeft
+                              ? () => setState(() => _seats += 1)
+                              : null,
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_booking == null)
                   Builder(builder: (BuildContext context) {
                     final Quote preview = quoteFor(
-                      price: ride.price,
+                      price: ride.price * _seats,
                       route: ride.routeLine,
                       pickupLat: locationService.lat,
                       pickupLng: locationService.lng,

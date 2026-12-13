@@ -695,7 +695,11 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                   Text(
                     b.seatNo == null
                         ? b.statusLabel
-                        : '${T('كرسي', 'Seat')} ${b.seatNo} · ${b.statusLabel}'
+                        : (b.seatCount > 1
+                                ? T('${b.seatCount} مقاعد (${b.seatsLabel})',
+                                    '${b.seatCount} seats (${b.seatsLabel})')
+                                : '${T('كرسي', 'Seat')} ${b.seatNo}') +
+                            ' · ${b.statusLabel}'
                             '${b.pickedUp ? ' · ${T('اتحركنا', 'set off')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),

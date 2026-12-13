@@ -321,6 +321,13 @@ class Ride {
   }
 }
 
+List<int> asIntList(dynamic v) {
+  if (v is List) {
+    return <int>[for (final dynamic e in v) asInt(e)];
+  }
+  return const <int>[];
+}
+
 /// route_line comes back from Postgres as a jsonb array of [lat, lng] pairs.
 List<List<double>> asRouteLine(dynamic v) {
   if (v is! List) return const <List<double>>[];
@@ -356,6 +363,8 @@ class Booking {
     this.pickupLabel = '',
     this.offrouteKm = 0,
     this.surcharge = 0,
+    this.seatCount = 1,
+    this.seatNumbers = const <int>[],
   });
 
   final String id;
@@ -373,7 +382,15 @@ class Booking {
   final String cancelReason; // '' or 'seat_removed'
   final String pickupLabel;
   final double offrouteKm;
-  final double surcharge; // pending | paid | not_connected
+  final double surcharge;
+
+  /// A group books several seats in one booking, with one boarding code.
+  final int seatCount;
+  final List<int> seatNumbers;
+
+  String get seatsLabel => seatNumbers.isEmpty
+      ? (seatNo == null ? '' : '$seatNo')
+      : seatNumbers.join('، '); // pending | paid | not_connected
   final double amount;
 
   bool get isActive => status == 'confirmed' || status == 'waitlisted';
@@ -434,6 +451,8 @@ class Booking {
       pickupLabel: asStr(m['pickup_label']),
       offrouteKm: asDouble(m['offroute_km']),
       surcharge: asDouble(m['surcharge']),
+      seatCount: asInt(m['seat_count'], 1) == 0 ? 1 : asInt(m['seat_count'], 1),
+      seatNumbers: asIntList(m['seat_numbers']),
       ride: rideRaw is Map ? Ride.fromMap(asMap(rideRaw)) : null,
     );
   }
@@ -489,6 +508,9 @@ class BookResult {
     this.surcharge = 0,
     this.offrouteKm = 0,
     this.reason = '',
+    this.seatCount = 1,
+    this.seatNumbers = const <int>[],
+    this.available = 0,
   });
   final String status;
   final int? seatNo;
@@ -497,9 +519,14 @@ class BookResult {
   final double amount;
   final double surcharge;
   final double offrouteKm;
+  final int seatCount;
+  final List<int> seatNumbers;
 
-  /// 'fare_changed' or 'quote_required' when the server refused to book at the
-  /// total the rider saw.
+  /// When the group cannot get all its seats: how many are left.
+  final int available;
+
+  /// 'fare_changed', 'quote_required' or 'not_enough_seats' when the server
+  /// refused the booking as asked.
   final String reason;
 
   bool get needsFreshQuote => reason == 'fare_changed' || reason == 'quote_required';

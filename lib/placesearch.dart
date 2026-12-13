@@ -123,6 +123,59 @@ class PlaceSearch {
     return parts.take(3).join(' · ');
   }
 
+  /// A real, human place name for a point: the street when the lookup knows it,
+  /// otherwise the neighbourhood or the town. Empty only when nothing came
+  /// back, so a caller can fall back instead of showing "موقعي الحالي" to
+  /// somebody else.
+  Future<String> placeNameFor(double lat, double lng) async {
+    try {
+      final Uri uri = Uri.https('photon.komoot.io', '/reverse/', <String, String>{
+        'lat': '$lat',
+        'lon': '$lng',
+        'limit': '1',
+        'lang': 'en',
+      });
+      final http.Response res = await http
+          .get(uri, headers: <String, String>{'Accept': 'application/json'})
+          .timeout(_timeout);
+      if (res.statusCode != 200) return '';
+      final Map<String, dynamic> body =
+          jsonDecode(res.body) as Map<String, dynamic>;
+      final List<dynamic> features =
+          (body['features'] as List<dynamic>?) ?? <dynamic>[];
+      if (features.isEmpty) return '';
+      final Map<String, dynamic> props =
+          (features.first as Map<String, dynamic>)['properties']
+                  as Map<String, dynamic>? ??
+              <String, dynamic>{};
+      final String street = <String>[
+        (props['street'] ?? '').toString().trim(),
+        (props['housenumber'] ?? '').toString().trim(),
+      ].where((String v) => v.isNotEmpty).join(' ');
+      final String local = (props['district'] ??
+              props['suburb'] ??
+              props['locality'] ??
+              props['neighbourhood'] ??
+              '')
+          .toString()
+          .trim();
+      final String town = (props['city'] ??
+              props['town'] ??
+              props['county'] ??
+              '')
+          .toString()
+          .trim();
+      final String name = street.isNotEmpty
+          ? street
+          : (local.isNotEmpty ? local : town);
+      if (name.isEmpty) return '';
+      final String area = town.isNotEmpty && town != name ? town : '';
+      return area.isEmpty ? name : '$name، $area';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// The pinned first row: the phone's own place, named by reverse lookup.
   Future<PlaceSuggestion> currentPlace() async {
     final double lat = locationService.lat;

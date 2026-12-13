@@ -89,6 +89,7 @@ abstract class SeatRepo extends ChangeNotifier {
   /// reason 'fare_changed' instead of a booking at a new price.
   Future<BookResult> book(
     String rideId, {
+    int seats = 1,
     double? pickupLat,
     double? pickupLng,
     String? pickupLabel,
@@ -96,7 +97,9 @@ abstract class SeatRepo extends ChangeNotifier {
   });
 
   /// What this rider would pay for this ride, from the server's own arithmetic.
-  Future<Quote> quoteBooking(String rideId, double? lat, double? lng);
+  /// The surcharge is per seat, so the total scales with the seat count.
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng,
+      {int seats = 1});
 
   Future<CancelOutcome> cancel(String bookingId);
 
@@ -487,15 +490,17 @@ class SupabaseRepo extends SeatRepo {
   @override
   Future<BookResult> book(
     String rideId, {
+    int seats = 1,
     double? pickupLat,
     double? pickupLng,
     String? pickupLabel,
     double? expectedAmount,
   }) async {
     try {
-      final Map<String, dynamic> res = mapOf(await client.rpc('book_seat',
+      final Map<String, dynamic> res = mapOf(await client.rpc('book_seats',
           params: <String, dynamic>{
             'p_ride_id': rideId,
+            'p_seat_count': seats,
             'p_pickup_lat': pickupLat,
             'p_pickup_lng': pickupLng,
             'p_pickup_label': pickupLabel,
@@ -510,30 +515,48 @@ class SupabaseRepo extends SeatRepo {
         amount: asDouble(res['amount']),
         surcharge: asDouble(res['surcharge']),
         offrouteKm: asDouble(res['offroute_km']),
+        seatCount: asInt(res['seat_count'], seats),
+        seatNumbers: asIntList(res['seat_numbers']),
       );
     } catch (e) {
       final String msg = e.toString();
-      // The server refused the total the rider saw. That is not a failure to
-      // hide: the caller re-quotes and asks again.
+      // The server refused the booking as asked. That is not a failure to hide:
+      // the caller shows the reason and, for seats, how many are left.
       if (msg.contains('fare_changed') || msg.contains('quote_required')) {
         return BookResult(
           status: 'refused',
           reason: msg.contains('fare_changed') ? 'fare_changed' : 'quote_required',
         );
       }
+      if (msg.contains('not_enough_seats')) {
+        return BookResult(
+          status: 'refused',
+          reason: 'not_enough_seats',
+          available: _intFrom(msg, 'available'),
+        );
+      }
       rethrow;
     }
   }
 
+  /// The remaining count arrives in the error detail; PostgrestException carries
+  /// it inside the message, so it is read out of there.
+  int _intFrom(String message, String key) {
+    final RegExpMatch? m = RegExp('"?$key"?\\s*[:=]\\s*(\\d+)').firstMatch(message);
+    return m == null ? 0 : (int.tryParse(m.group(1) ?? '') ?? 0);
+  }
+
   @override
-  Future<Quote> quoteBooking(String rideId, double? lat, double? lng) async {
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng,
+      {int seats = 1}) async {
     if (lat == null || lng == null) return Quote.plain(0);
     try {
-      final Map<String, dynamic> res = mapOf(await client.rpc('quote_booking',
+      final Map<String, dynamic> res = mapOf(await client.rpc('quote_seats',
           params: <String, dynamic>{
             'p_ride_id': rideId,
             'p_pickup_lat': lat,
             'p_pickup_lng': lng,
+            'p_seat_count': seats,
           }));
       return Quote.fromJson(res);
     } catch (_) {
@@ -1169,6 +1192,14 @@ class DemoRepo extends SeatRepo {
       status: 'confirmed',
       createdAt: now.subtract(const Duration(hours: 3)),
       seatNo: 15,
+      // A group booking, so the driver's view and the share text can show what
+      // several seats look like: two seats, one boarding code.
+      seatCount: 2,
+      seatNumbers: const <int>[15, 16],
+      pickupLabel: 'كمبوند انوراما، الشروق',
+      offrouteKm: 1.3,
+      surcharge: 6.5,
+      amount: 36.5,
     ));
 
     _trips.add(CampusTrip(
@@ -1331,14 +1362,19 @@ class DemoRepo extends SeatRepo {
   @override
   Future<BookResult> book(
     String rideId, {
+    int seats = 1,
     double? pickupLat,
     double? pickupLng,
     String? pickupLabel,
     double? expectedAmount,
   }) async {
     final Ride ride = _rideById(rideId);
+    if (ride.seatsLeft < seats) {
+      return BookResult(
+          status: 'refused', reason: 'not_enough_seats', available: ride.seatsLeft);
+    }
     final Quote quote = quoteFor(
-      price: ride.price,
+      price: ride.price * seats,
       route: ride.routeLine,
       pickupLat: pickupLat,
       pickupLng: pickupLng,
@@ -1410,10 +1446,11 @@ class DemoRepo extends SeatRepo {
   }
 
   @override
-  Future<Quote> quoteBooking(String rideId, double? lat, double? lng) async {
+  Future<Quote> quoteBooking(String rideId, double? lat, double? lng,
+      {int seats = 1}) async {
     final Ride ride = _rideById(rideId);
     return quoteFor(
-      price: ride.price,
+      price: ride.price * seats,
       route: ride.routeLine,
       pickupLat: lat,
       pickupLng: lng,

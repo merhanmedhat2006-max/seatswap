@@ -54,6 +54,20 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!--
+    A tracking link carries its token in the fragment (#t=...), which no server
+    ever receives. Flutter's loader rewrites the address bar on startup and the
+    fragment goes with it, so it is captured here, before the loader runs, and
+    handed to the app through one global.
+  -->
+  <script>
+    (function () {
+      var h = window.location.hash || '';
+      if (h.indexOf('#t=') === 0) {
+        window.__seatswapShareToken = h.slice(3);
+      }
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

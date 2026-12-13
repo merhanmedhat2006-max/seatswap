@@ -204,7 +204,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         text.writeln('https://www.google.com/maps/search/?api=1&query=$lat,$lng');
       }
     }
-    if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
+    if (b.seatCount > 1) {
+      text.writeln(T('مقاعد: ${b.seatCount} (${b.seatsLabel})',
+          'Seats: ${b.seatCount} (${b.seatsLabel})'));
+    } else if (b.seatNo != null) {
+      text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
+    }
     // The live tracking link: minted only after she agrees to the consent line,
     // and it goes in the message as text so she still chooses who gets it.
     final ShareState? existing = _share;

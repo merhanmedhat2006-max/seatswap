@@ -13,6 +13,7 @@ import 'screens/auth.dart';
 import 'screens/shells.dart';
 import 'screens/public_track.dart';
 import 'notify_system.dart';
+import 'share_token.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'errors.dart';
@@ -112,6 +113,10 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
   /// anyone, signed in or not. The token travels in the fragment, which no
   /// server ever receives.
   String? get _shareToken {
+    // Captured from the fragment before the loader rewrote the address bar;
+    // the fragment is still checked as a fallback for a normal load.
+    final String? captured = pageShareToken();
+    if (captured != null && captured.isNotEmpty) return captured;
     final String frag = Uri.base.fragment;
     if (frag.startsWith('t=') && frag.length > 2) return frag.substring(2);
     return null;
