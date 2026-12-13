@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../i18n.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
 
 /// Sign up / sign in for the rider side and the driver side.
 class AuthScreen extends StatefulWidget {
@@ -102,7 +103,7 @@ class _AuthScreenState extends State<AuthScreen> {
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = friendly(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

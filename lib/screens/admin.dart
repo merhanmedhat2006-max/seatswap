@@ -6,6 +6,7 @@ import '../repo.dart';
 import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
 
 /// Admin view: driver licence verification and a quick read on the network.
 class AdminScreen extends StatefulWidget {
@@ -42,7 +43,7 @@ class _AdminScreenState extends State<AdminScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب البيانات: $e', 'Could not load data: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب البيانات', 'Could not load data')));
       }
     }
   }

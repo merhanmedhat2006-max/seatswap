@@ -11,6 +11,7 @@ import '../models.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
 
 /// Both parties on one map for the ride they share. Positions come from
 /// Supabase Realtime; this screen only writes my own position, every 15s.
@@ -104,22 +105,27 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
       return;
     }
     try {
-      await widget.repo
-          .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
+      try {
+        await widget.repo
+            .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
+      } catch (e) {
+        // A stop from an earlier visit to this screen is not a wall: sharing is
+        // turned back on and the ping goes through once more. Only a second
+        // refusal is reported.
+        if (!e.toString().contains('sharing_stopped')) rethrow;
+        await widget.repo.resumeSharing(widget.ride.id);
+        await widget.repo
+            .pushLocation(widget.ride.id, locationService.lat, locationService.lng);
+        if (mounted) setState(() => _stopped = false);
+      }
       if (mounted && _pushError != null) setState(() => _pushError = null);
     } catch (e) {
-      // A refused ping is not silent: the server refuses when the caller is not
-      // the driver or does not hold a confirmed booking, and that has to be
-      // visible instead of an empty map.
-      final String raw = e.toString();
-      final String msg = raw.contains('not_your_ride') || raw.contains('not_a_rider')
-          ? T('مشاركة الموقع متاحة لسواق الرحلة والركاب المؤكدين بس',
-              'Location sharing is only for the ride driver and confirmed riders')
-          : raw.contains('ride_not_active')
-              ? T('الرحلة مش شغالة، مشاركة الموقع مقفولة',
-                  'The ride is not running, so location sharing is closed')
-              : T('مش قادر أشارك موقعي: $e', 'Could not share your location: $e');
-      if (mounted) setState(() => _pushError = msg);
+      // A refused ping is not silent, but it is also not the server's own words:
+      // the sentence below is the one she reads.
+      if (e.toString().contains('sharing_stopped') && mounted) {
+        setState(() => _stopped = true);
+      }
+      if (mounted) setState(() => _pushError = friendly(e));
     }
   }
 
@@ -380,7 +386,27 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   backgroundColor: _stopped ? C.line : C.navy,
                   foregroundColor: _stopped ? C.muted : Colors.white,
                   onPressed: _stopped
-                      ? null
+                      ? () async {
+                          try {
+                            await widget.repo.resumeSharing(widget.ride.id);
+                          } catch (e) {
+                            if (!mounted) return;
+                            toast(context, friendly(e,
+                                fallback: T('مش قادر أشغل المشاركة تاني',
+                                    'Could not start sharing again')));
+                            return;
+                          }
+                          if (!mounted) return;
+                          setState(() => _stopped = false);
+                          _timer ??=
+                              Timer.periodic(const Duration(seconds: 15), (_) => _push());
+                          await _push();
+                          if (!mounted) return;
+                          toast(
+                              context,
+                              T('مشاركتك رجعت شغالة، مكانك ظاهر تاني',
+                                  'Sharing is back on, your place shows again'));
+                        }
                       : () async {
                           setState(() => _stopped = true);
                           _timer?.cancel();
@@ -398,7 +424,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                         },
                   icon: const Icon(Icons.directions_walk, size: 18),
                   label: Text(_stopped
-                      ? T('مشاركتك اتوقفت', 'Sharing stopped')
+                      ? T('شارك موقعي', 'Share my location')
                       : T('نزلت', 'I got off')),
                 ),
               ),

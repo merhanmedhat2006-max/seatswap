@@ -8,6 +8,7 @@ import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ride_detail.dart';
+import '../errors.dart';
 
 class MyBookingsScreen extends StatefulWidget {
   const MyBookingsScreen({super.key, required this.repo});
@@ -162,11 +163,15 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       }
     }
     if (b.seatNo != null) text.writeln('${T('كرسي', 'Seat')}: ${b.seatNo}');
+    // The link opens the ride itself on the web, for whoever she sends it to.
+    text.writeln('');
+    text.writeln('${T('تابع الرحلة', 'Follow the ride')}: '
+        'https://merhanmedhat2006-max.github.io/seatswap/#r=${b.rideId}');
     try {
       await SharePlus.instance.share(ShareParams(text: text.toString().trim()));
     } catch (e) {
       if (mounted) {
-        toast(context, T('مش قادر أفتح المشاركة: $e', 'Could not open sharing: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أفتح المشاركة', 'Could not open sharing')));
       }
     }
   }
@@ -194,7 +199,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب الحجوزات: $e', 'Could not load bookings: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب الحجوزات', 'Could not load bookings')));
       }
     }
   }
@@ -229,7 +234,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       toast(context, msg);
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('فشل الإلغاء: $e', 'Cancel failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل الإلغاء', 'Cancel failed')));
     }
   }
 
@@ -276,7 +281,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       toast(context, T('شكراً على تقييمك', 'Thanks for rating'));
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('فشل التقييم: $e', 'Rating failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل التقييم', 'Rating failed')));
     }
   }
 
@@ -377,7 +382,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                               TextButton.icon(
                                 onPressed: () => _shareBooking(b),
                                 icon: const Icon(Icons.share_outlined, size: 18),
-                                label: Text(T('شارك', 'Share'),
+                                label: Text(T('شارك الرحلة', 'Share the ride'),
                                     style: const TextStyle(fontSize: 12.5)),
                               ),
                             ],

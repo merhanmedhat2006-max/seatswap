@@ -11,6 +11,7 @@ import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_picker.dart';
+import '../errors.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -48,7 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       toast(context, T('صورتك اتحدثت', 'Your photo was updated'));
     } catch (e) {
-      if (mounted) toast(context, T('فشل رفع الصورة: $e', 'Photo upload failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل رفع الصورة', 'Photo upload failed')));
     } finally {
       if (mounted) setState(() => _busyAvatar = false);
     }
@@ -116,7 +117,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       toast(context, T('اترفع واتعتمد على طول', 'Uploaded and approved'));
     } catch (e) {
-      if (mounted) toast(context, T('فشل الرفع: $e', 'Upload failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل الرفع', 'Upload failed')));
     } finally {
       if (mounted) setState(() => _busyDoc = null);
     }
@@ -282,8 +283,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             error = null;
                           });
                         } catch (e) {
-                          setD(() => error = T('مش قادر أقرأ الصورة: $e',
-                              'Could not read the photo: $e'));
+                          setD(() => error = friendly(e,
+                              fallback: T('مش قادر أقرأ الصورة',
+                                  'Could not read the photo')));
                         }
                       },
                       icon: Icon(photo == null
@@ -372,7 +374,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ? T('اتغيرت العربية', 'The car was changed')
               : T('اتحفظت بيانات العربية', 'Vehicle details saved'));
     } catch (e) {
-      if (mounted) toast(context, T('فشل الحفظ: $e', 'Could not save: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل الحفظ', 'Could not save')));
     }
   }
 

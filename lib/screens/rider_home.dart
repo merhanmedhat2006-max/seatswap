@@ -9,6 +9,7 @@ import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_picker.dart';
+import '../errors.dart';
 
 class RiderHome extends StatefulWidget {
   const RiderHome({super.key, required this.repo, required this.onOpenRide});
@@ -59,7 +60,7 @@ class _RiderHomeState extends State<RiderHome> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب الرحلات: $e', 'Could not load rides: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب الرحلات', 'Could not load rides')));
       }
     }
   }

@@ -6,6 +6,7 @@ import '../photos.dart';
 import '../repo.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
 
 /// Chat between the rider and the driver of one ride. Messages arrive over
 /// Supabase Realtime, so nothing here polls.
@@ -64,7 +65,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
       await widget.repo.sendMessage(widget.bookingId, text);
       _input.clear();
     } catch (e) {
-      if (mounted) toast(context, T('مش قادر أبعت: $e', 'Could not send: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('مش قادر أبعت', 'Could not send')));
     } finally {
       if (mounted) setState(() => _sending = false);
     }

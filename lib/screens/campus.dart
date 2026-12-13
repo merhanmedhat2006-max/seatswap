@@ -6,6 +6,7 @@ import '../repo.dart';
 import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
 
 class CampusScreen extends StatefulWidget {
   const CampusScreen({super.key, required this.repo});
@@ -40,7 +41,7 @@ class _CampusScreenState extends State<CampusScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب رحلات الجامعة: $e', 'Could not load campus trips: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب رحلات الجامعة', 'Could not load campus trips')));
       }
     }
   }
@@ -68,7 +69,7 @@ class _CampusScreenState extends State<CampusScreen> {
       toast(context, msg);
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('فشل التسجيل: $e', 'Could not save: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل التسجيل', 'Could not save')));
     } finally {
       if (mounted) setState(() => _busyTrip = null);
     }

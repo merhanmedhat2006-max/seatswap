@@ -13,6 +13,8 @@ import 'screens/auth.dart';
 import 'screens/shells.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'errors.dart';
+import 'screens/shared_ride.dart';
 
 enum Boot { loading, configMissing, ready, demo }
 
@@ -43,7 +45,7 @@ class Session extends ChangeNotifier {
       error = null;
     } catch (e) {
       boot = Boot.configMissing;
-      error = '$e';
+      error = friendly(e);
     }
     notifyListeners();
   }
@@ -75,9 +77,18 @@ class SeatSwapApp extends StatefulWidget {
 class _SeatSwapAppState extends State<SeatSwapApp> {
   final Session _session = Session();
 
+  /// A shared ride link opens the ride itself, for anyone, without an account:
+  /// https://.../seatswap/#r=<ride id>
+  String? _sharedRideId;
+
   @override
   void initState() {
     super.initState();
+    final String fragment = Uri.base.fragment;
+    if (fragment.startsWith('r=')) {
+      final String id = fragment.substring(2).trim();
+      if (id.isNotEmpty) _sharedRideId = id;
+    }
     _session.init();
     locationService.init();
   }
@@ -89,6 +100,9 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
   }
 
   Widget _home() {
+    if (_sharedRideId != null) {
+      return SharedRideScreen(rideId: _sharedRideId!);
+    }
     switch (_session.boot) {
       case Boot.loading:
         return const SplashScreen();
@@ -283,7 +297,7 @@ class _AuthGateState extends State<AuthGate> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = '$e';
+          _error = friendly(e);
         });
       }
     }

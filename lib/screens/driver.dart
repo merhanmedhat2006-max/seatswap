@@ -8,6 +8,8 @@ import 'chat.dart';
 import 'live_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../errors.dart';
+import '../place_field.dart';
 
 class DriverRidesScreen extends StatefulWidget {
   const DriverRidesScreen({super.key, required this.repo});
@@ -47,7 +49,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب رحلاتك: $e', 'Could not load your rides: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب رحلاتك', 'Could not load your rides')));
       }
     }
   }
@@ -212,7 +214,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
               : _editMessage(reason));
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('فشل التعديل: $e', 'Could not save: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل التعديل', 'Could not save')));
     }
   }
 
@@ -273,7 +275,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        toast(context, T('فشل إلغاء الرحلة: $e', 'Could not cancel the ride: $e'));
+        toast(context, friendly(e, fallback: T('فشل إلغاء الرحلة', 'Could not cancel the ride')));
       }
     }
   }
@@ -283,7 +285,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
       await widget.repo.setRideStatus(ride.id, status);
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('فشل التحديث: $e', 'Update failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('فشل التحديث', 'Update failed')));
     }
   }
 
@@ -493,7 +495,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مش قادر أجيب الركاب: $e', 'Could not load passengers: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أجيب الركاب', 'Could not load passengers')));
       }
     }
   }
@@ -610,7 +612,8 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
     final String? entered = await showDialog<String>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
-        title: Text(T('كود الراكب', 'Rider code')),
+        title: Text(T('تسجيل صعود ${b.riderName.isEmpty ? 'الراكب' : b.riderName}',
+            'Boarding ${b.riderName.isEmpty ? 'the rider' : b.riderName}')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -658,7 +661,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
       await _load();
     } catch (e) {
       if (mounted) {
-        toast(context, T('مش قادر أسجل التحرك: $e', 'Could not record it: $e'));
+        toast(context, friendly(e, fallback: T('مش قادر أسجل التحرك', 'Could not record it')));
       }
     }
   }
@@ -718,10 +721,19 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                   size: 20, color: C.navy),
             ),
             if (canAct && !b.pickedUp)
-              IconButton(
-                tooltip: T('احنا اتحركنا', 'We set off'),
+              // Boarding and its code are one step: tapping this asks for the
+              // rider's six-digit code right away, in the same dialog.
+              TextButton.icon(
                 onPressed: () => _board(b),
-                icon: const Icon(Icons.how_to_reg_outlined, color: C.green),
+                style: TextButton.styleFrom(
+                  foregroundColor: C.green,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.how_to_reg_outlined, size: 18),
+                label: Text(T('ركب', 'Boarded'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               ),
             if (canAct)
               IconButton(
@@ -845,7 +857,7 @@ class _NewRideSheetState extends State<NewRideSheet> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e';
+          _error = friendly(e);
         });
       }
     }
@@ -884,14 +896,16 @@ class _NewRideSheetState extends State<NewRideSheet> {
               onSelectionChanged: (Set<String> v) => setState(() => _kind = v.first),
             ),
             const SizedBox(height: 14),
-            TextField(
+            PlaceField(
               controller: _from,
-              decoration: InputDecoration(labelText: T('من', 'From')),
+              label: T('من', 'From'),
+              hint: T('اكتب اسم المكان', 'Type a place name'),
             ),
             const SizedBox(height: 10),
-            TextField(
+            PlaceField(
               controller: _to,
-              decoration: InputDecoration(labelText: T('إلى', 'To')),
+              label: T('إلى', 'To'),
+              hint: T('اكتب اسم المكان', 'Type a place name'),
             ),
             const SizedBox(height: 10),
             TextField(

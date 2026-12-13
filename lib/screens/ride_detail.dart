@@ -11,6 +11,7 @@ import '../widgets.dart';
 import 'chat.dart';
 import 'live_map.dart';
 import 'payment_sheet.dart';
+import '../errors.dart';
 
 class RideDetailScreen extends StatefulWidget {
   const RideDetailScreen({super.key, required this.repo, required this.ride});
@@ -52,7 +53,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        toast(context, T('مشكلة في التحميل: $e', 'Load error: $e'));
+        toast(context, friendly(e, fallback: T('مشكلة في التحميل', 'Load error')));
       }
     }
   }
@@ -79,7 +80,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         }
       }
     } catch (e) {
-      if (mounted) toast(context, T('مش قادر أحجز: $e', 'Booking failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('مش قادر أحجز', 'Booking failed')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -103,7 +104,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
       toast(context, msg);
       await _load();
     } catch (e) {
-      if (mounted) toast(context, T('مش قادر ألغي: $e', 'Cancel failed: $e'));
+      if (mounted) toast(context, friendly(e, fallback: T('مش قادر ألغي', 'Cancel failed')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

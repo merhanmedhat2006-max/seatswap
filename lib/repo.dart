@@ -64,6 +64,10 @@ abstract class SeatRepo extends ChangeNotifier {
 
   Future<void> pushLocation(String rideId, double lat, double lng);
 
+  /// Turns this user's own location sharing back on for the ride. A stop is
+  /// remembered per ride, so a rider or driver who stopped can start again.
+  Future<void> resumeSharing(String rideId);
+
   Future<void> setPayment(String bookingId, String method);
 
   Future<BookResult> book(String rideId);
@@ -586,6 +590,11 @@ class SupabaseRepo extends SeatRepo {
   @override
   Future<void> stopSharing(String rideId) async {
     await client.rpc('rider_got_off', params: <String, dynamic>{'p_ride_id': rideId});
+  }
+
+  @override
+  Future<void> resumeSharing(String rideId) async {
+    await client.rpc('resume_sharing', params: <String, dynamic>{'p_ride_id': rideId});
   }
 
   @override
@@ -1401,8 +1410,14 @@ class DemoRepo extends SeatRepo {
   @override
   Future<String?> boardingCode(String bookingId) async => demoBoardingCode;
 
+  /// The demo keeps the same rule as the server: a stop blocks the next ping
+  /// until sharing is turned back on, so the stop and resume buttons can be
+  /// seen working without a backend.
+  final Set<String> _sharingStopped = <String>{};
+
   @override
   Future<void> stopSharing(String rideId) async {
+    _sharingStopped.add(rideId);
     final List<LivePoint> list = _locations[rideId] ?? <LivePoint>[];
     list.removeWhere((LivePoint p) => p.userId == profile.id);
     _locFor(rideId).add(List<LivePoint>.from(list));
@@ -1582,7 +1597,15 @@ class DemoRepo extends SeatRepo {
   Stream<List<LivePoint>> locations(String rideId) => _locFor(rideId).stream;
 
   @override
+  Future<void> resumeSharing(String rideId) async {
+    _sharingStopped.remove(rideId);
+  }
+
+  @override
   Future<void> pushLocation(String rideId, double lat, double lng) async {
+    if (_sharingStopped.contains(rideId)) {
+      throw Exception('PostgrestException(message: sharing_stopped, code: P0001)');
+    }
     final List<LivePoint> list = _locations.putIfAbsent(rideId, () => <LivePoint>[]);
     list.removeWhere((LivePoint p) => p.userId == profile.id);
     list.add(LivePoint(
