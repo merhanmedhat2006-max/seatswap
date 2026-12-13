@@ -67,9 +67,12 @@ class _RiderShellState extends State<RiderShell> {
     };
     _hub.start();
     // One Arabic explanation, the first time she is in the app.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) notifier.askWithExplanation(context);
-    });
+    // Demo mode is not an account, so it never asks for the permission.
+    if (!widget.repo.isDemo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) notifier.askWithExplanation(context);
+      });
+    }
   }
 
   @override
@@ -215,9 +218,12 @@ class _DriverShellState extends State<DriverShell> {
         builder: (_) => DriverRidesScreen(repo: repo),
       ));
     };
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) notifier.askWithExplanation(context);
-    });
+    // Demo mode is not an account, so it never asks for the permission.
+    if (!widget.repo.isDemo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) notifier.askWithExplanation(context);
+      });
+    }
   }
 
   @override
