@@ -190,9 +190,13 @@ create policy ride_locations_update on public.ride_locations
 grant select, insert on public.ride_messages to authenticated;
 grant select, insert, update on public.ride_locations to authenticated;
 
--- Realtime: the app subscribes to these two tables instead of polling.
+-- Realtime: the app subscribes to these three tables instead of polling.
 do $$
 begin
+  begin
+    alter publication supabase_realtime add table public.rides;
+  exception when duplicate_object then null;
+  end;
   begin
     alter publication supabase_realtime add table public.ride_messages;
   exception when duplicate_object then null;

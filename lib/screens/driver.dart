@@ -679,6 +679,9 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
   }
 
   Widget _row(Booking b, bool canAct) {
+    final seatLabel = b.seatCount > 1
+        ? T('${b.seatCount} مقاعد (${b.seatsLabel})', '${b.seatCount} seats (${b.seatsLabel})')
+        : '${T('كرسي', 'Seat')} ${b.seatNo}';
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: SsCard(
@@ -705,11 +708,7 @@ class _RideManifestScreenState extends State<RideManifestScreen> {
                   Text(
                     b.seatNo == null
                         ? b.statusLabel
-                        : (b.seatCount > 1
-                                ? T('${b.seatCount} مقاعد (${b.seatsLabel})',
-                                    '${b.seatCount} seats (${b.seatsLabel})')
-                                : '${T('كرسي', 'Seat')} ${b.seatNo}') +
-                            ' · ${b.statusLabel}'
+                        : '$seatLabel · ${b.statusLabel}'
                             '${b.pickedUp ? ' · ${T('اتحركنا', 'set off')}' : ''}',
                     style: const TextStyle(fontSize: 11.5, color: C.muted),
                   ),

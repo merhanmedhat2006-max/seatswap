@@ -15,6 +15,21 @@ void main() {
     expect((await repo.rides()).singleWhere((r) => r.id == 'ride-4').isFull, isTrue);
   });
 
+  test('opening capacity promotes the queue in order without duplicate seats', () async {
+    final repo = DemoRepo();
+    addTearDown(repo.dispose);
+    repo.setRole('driver');
+    expect(await repo.updateRide(rideId: 'ride-4', seatsTotal: 16, price: 12,
+        departAt: DateTime.now().add(const Duration(hours: 1))), isNull);
+    final riders = await repo.rideBookings('ride-4');
+    expect(riders.map((b) => b.seatNo), [15, 16, null]);
+    expect(await repo.waitlistCount('ride-4'), 1);
+    await repo.markNoShow(riders.first.id);
+    final updated = await repo.rideBookings('ride-4');
+    expect(updated.last.seatNo, 15);
+    expect(await repo.waitlistCount('ride-4'), 0);
+  });
+
   test('group booking, duplicate tap and cancellation preserve capacity', () async {
     final repo = DemoRepo();
     addTearDown(repo.dispose);

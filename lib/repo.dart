@@ -1312,6 +1312,41 @@ class DemoRepo extends SeatRepo {
     notifyListeners();
   }
 
+  // Seed rides also have passengers outside the demo manifest. Reserve
+  // their seats before handing out available numbers to new bookings.
+  List<int> _freeSeats(Ride ride) {
+    final occupied = <int>{};
+    for (final b in _bookings.where((b) => b.rideId == ride.id && b.status == 'confirmed')) {
+      if (b.seatNumbers.isNotEmpty) {
+        occupied.addAll(b.seatNumbers);
+      } else if (b.seatNo != null) {
+        occupied.add(b.seatNo!);
+      }
+    }
+    final otherPassengers = (ride.seatsTaken - occupied.length).clamp(0, ride.seatsTotal);
+    return List.generate(ride.seatsTotal, (i) => i + 1)
+        .where((n) => !occupied.contains(n)).skip(otherPassengers).toList();
+  }
+
+  bool _fillQueue(Ride ride) {
+    final queue = _bookings.where((b) => b.rideId == ride.id && b.status == 'waitlisted').toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final free = _freeSeats(ride);
+    int promoted = 0;
+    if (ride.isOpen && ride.departAt.isAfter(DateTime.now())) {
+      for (final b in queue) {
+        if (free.length < b.seatCount) break;
+        final numbers = free.take(b.seatCount).toList();
+        free.removeRange(0, b.seatCount);
+        _bookings[_bookings.indexOf(b)] = b.copyWith(status: 'confirmed', seatNumbers: numbers);
+        promoted++;
+        ride = ride.copyWith(seatsTaken: ride.seatsTaken + b.seatCount);
+      }
+    }
+    _replaceRide(ride.copyWith(waitlistCount: queue.length - promoted));
+    return promoted > 0;
+  }
+
   @override
   Future<String?> updateRide({
     required String rideId,
@@ -1320,8 +1355,10 @@ class DemoRepo extends SeatRepo {
     required DateTime departAt,
   }) async {
     final Ride r = _rideById(rideId);
-    if (seatsTotal < r.seatsTaken) return 'seats_below_booked';
-    _replaceRide(r.copyWith(seatsTotal: seatsTotal, price: price, departAt: departAt));
+    final blocked = _bookings.any((b) => b.rideId == r.id && b.status == 'confirmed' &&
+        ((b.seatNo ?? 0) > seatsTotal || b.seatNumbers.any((n) => n > seatsTotal)));
+    if (seatsTotal < r.seatsTaken || blocked) return 'seats_below_booked';
+    _fillQueue(r.copyWith(seatsTotal: seatsTotal, price: price, departAt: departAt));
     notifyListeners();
     return null;
   }
@@ -1422,9 +1459,7 @@ class DemoRepo extends SeatRepo {
         myPosition: index < 0 ? null : index + 1,
       );
     }
-    final List<int> numbers = <int>[
-      for (int i = 0; i < seats; i++) ride.seatsTaken + 1 + i,
-    ];
+    final numbers = _freeSeats(ride).take(seats).toList();
     _bookings.add(Booking(
       id: 'bk-${DateTime.now().microsecondsSinceEpoch}',
       rideId: rideId,
@@ -1473,45 +1508,16 @@ class DemoRepo extends SeatRepo {
     final Ride ride = _rideById(booking.rideId);
     final bool late = ride.departAt.difference(DateTime.now()) < const Duration(minutes: 60);
     _bookings[i] = booking.copyWith(status: 'cancelled');
-    String? promoted;
-    int taken = ride.seatsTaken;
-    if (booking.status == 'confirmed') {
-      taken = taken - booking.seatCount;
-      if (taken < 0) taken = 0;
-      final int waitIndex = _bookings.indexWhere(
-          (Booking b) => b.rideId == ride.id && b.status == 'waitlisted');
-      if (waitIndex >= 0) {
-        final Booking w = _bookings[waitIndex];
-        // One free number, one seat: the queue is promoted a seat at a time.
-        final int seatNo = taken + 1;
-        taken = taken + 1;
-        _bookings[waitIndex] = Booking(
-          id: w.id,
-          rideId: w.rideId,
-          riderId: w.riderId,
-          status: 'confirmed',
-          createdAt: w.createdAt,
-          seatNo: seatNo,
-          seatCount: 1,
-          seatNumbers: <int>[seatNo],
-          riderName: w.riderName,
-          pickupLabel: w.pickupLabel,
-          offrouteKm: w.offrouteKm,
-          surcharge: w.surcharge,
-          amount: w.amount,
-        );
-        promoted = w.riderName;
-      }
-    }
-    final int waiting = _bookings.where((b) => b.rideId == ride.id && b.status == 'waitlisted').length;
-    _replaceRide(ride.copyWith(seatsTaken: taken, waitlistCount: waiting));
+    final int released = booking.status == 'confirmed' ? booking.seatCount : 0;
+    final bool promoted = _fillQueue(ride.copyWith(
+        seatsTaken: (ride.seatsTaken - released).clamp(0, ride.seatsTotal)));
     if (late) {
       _rider = _rider.copyWith(commitmentScore: (_rider.commitmentScore - 8).clamp(0, 100));
     }
     notifyListeners();
     return CancelOutcome(
       seatFreed: booking.status == 'confirmed',
-      promoted: promoted != null,
+      promoted: promoted,
       late: late,
       waitlistedCount: _bookings
           .where((Booking b) => b.rideId == ride.id && b.status == 'waitlisted')
@@ -1677,7 +1683,7 @@ class DemoRepo extends SeatRepo {
     if (b.status != 'confirmed') return;
     _bookings[i] = b.copyWith(status: 'no_show');
     final ride = _rideById(b.rideId);
-    _replaceRide(ride.copyWith(seatsTaken: (ride.seatsTaken - b.seatCount).clamp(0, ride.seatsTotal)));
+    _fillQueue(ride.copyWith(seatsTaken: (ride.seatsTaken - b.seatCount).clamp(0, ride.seatsTotal)));
     if (b.riderId == _rider.id) {
       _rider = _rider.copyWith(commitmentScore: (_rider.commitmentScore - 15).clamp(0, 100));
     }

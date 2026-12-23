@@ -497,7 +497,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                           ),
                         ),
                         IconButton(
-                          onPressed: _seats > 1
+                          onPressed: !_busy && _seats > 1
                               ? () => setState(() => _seats -= 1)
                               : null,
                           icon: const Icon(Icons.remove_circle_outline),
@@ -506,7 +506,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                             style: const TextStyle(
                                 fontSize: 15, fontWeight: FontWeight.w800)),
                         IconButton(
-                          onPressed: _seats < ride.seatsLeft
+                          onPressed: !_busy && _seats < ride.seatsLeft
                               ? () => setState(() => _seats += 1)
                               : null,
                           icon: const Icon(Icons.add_circle_outline),

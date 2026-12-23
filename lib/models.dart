@@ -414,21 +414,21 @@ class Booking {
     }
   }
 
-  Booking copyWith({String? status, bool? pickedUp, bool? rated, String? paymentMethod, String? paymentStatus}) {
+  Booking copyWith({List<int>? seatNumbers, String? status, bool? pickedUp, bool? rated, String? paymentMethod, String? paymentStatus}) {
     return Booking(
       id: id,
       rideId: rideId,
       riderId: riderId,
       status: status ?? this.status,
       createdAt: createdAt,
-      seatNo: seatNo,
+      seatNo: seatNumbers?.first ?? seatNo,
       riderName: riderName,
       rated: rated ?? this.rated,
       pickedUp: pickedUp ?? this.pickedUp,
       ride: ride,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       seatCount: seatCount,
-      seatNumbers: seatNumbers,
+      seatNumbers: seatNumbers ?? this.seatNumbers,
       pickupLabel: pickupLabel,
       offrouteKm: offrouteKm,
       surcharge: surcharge,

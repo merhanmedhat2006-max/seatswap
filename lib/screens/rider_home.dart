@@ -482,9 +482,7 @@ class RideCard extends StatelessWidget {
               _mini(Icons.schedule, '${clockTime(ride.departAt)} · ${relativeMinutes(ride.departAt)}'),
               _mini(Icons.event_seat_outlined,
                   ride.isFull ? T('ممتلئ', 'Full') : T('${ride.seatsLeft} فاضي', '${ride.seatsLeft} left')),
-              if (distance != null) ...<Widget>[
-                  _mini(Icons.near_me_outlined, km(distance!)),
-              ],
+              if (distance != null) _mini(Icons.near_me_outlined, km(distance!)),
             ],
           ),
           if (ride.waitlistCount > 0) ...<Widget>[

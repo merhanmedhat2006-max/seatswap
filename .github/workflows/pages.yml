@@ -21,7 +21,7 @@ jobs:
         with:
           channel: stable
           cache: true
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Static analysis
         run: flutter analyze --no-fatal-infos lib test
       - name: Run tests
@@ -41,9 +41,35 @@ jobs:
         with:
           path: build/web
 
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify generated installer and exercise booking RPCs
+        run: |
+          python3 tool/build_schema.py
+          git diff --exit-code -- supabase/schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f tool/db_test/bootstrap.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f tool/db_test/booking.sql
+
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: web
+    needs: [web, database]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -69,7 +95,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
   android:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/fix/')
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

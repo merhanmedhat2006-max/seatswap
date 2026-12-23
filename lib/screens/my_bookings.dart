@@ -184,6 +184,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
   /// A plain text summary through the phone's own share sheet.
   Future<void> _shareBooking(Booking b) async {
+    final repo = widget.repo;
     final Ride? ride = b.ride;
     final StringBuffer text = StringBuffer()
       ..writeln(T('رحلة على SeatSwap', 'A ride on SeatSwap'));
@@ -206,7 +207,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         if (ride.plate.isNotEmpty) ride.plate,
       ].join(' · ');
       if (car.isNotEmpty) text.writeln('${T('العربية', 'Car')}: $car');
-      text.writeln('${T('السعر', 'Fare')}: ${money(ride.price)}');
+      final fare = b.amount > 0 ? b.amount : ride.price * b.seatCount;
+      text.writeln('${T('السعر', 'Fare')}: ${money(fare)}');
       // A location, not just words: the pin opens in any maps app.
       final double? lat = ride.lat;
       final double? lng = ride.lng;
@@ -240,7 +242,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     // She sees exactly what will go out before it goes: the share sheet opens
     // only after she confirms the words.
     final String body = text.toString().trim();
-    if (!mounted) return;
+    if (!mounted) {
+      if (link != null) await repo.revokeRideShare(link.shareId);
+      return;
+    }
     final bool? send = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
@@ -261,12 +266,28 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       ),
     );
     if (send != true) {
-      if (link != null && mounted) await _revokeShare(b.rideId);
+      if (link != null) {
+        if (mounted) {
+          await _revokeShare(b.rideId);
+        } else {
+          await repo.revokeRideShare(link.shareId);
+        }
+      }
       return;
     }
     try {
-      await SharePlus.instance.share(ShareParams(text: body));
+      final result = await SharePlus.instance.share(ShareParams(text: body));
+      if (link != null && result.status == ShareResultStatus.dismissed) {
+        if (mounted) {
+          await _revokeShare(b.rideId);
+        } else {
+          await repo.revokeRideShare(link.shareId);
+        }
+      }
     } catch (e) {
+      if (link != null && await repo.revokeRideShare(link.shareId) && mounted) {
+        setState(() => _shares.remove(b.rideId));
+      }
       if (mounted) {
         toast(context, friendly(e, fallback: T('مش قادر أفتح المشاركة', 'Could not open sharing')));
       }
@@ -527,7 +548,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                 ),
                             ],
                           ),
-                          Row(
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: <Widget>[
                               if (b.seatNo != null)
                                 Pill(
@@ -539,7 +561,6 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                   icon: Icons.event_seat_outlined,
                                   small: true,
                                 ),
-                              const Spacer(),
                               if (b.isActive)
                                 TextButton(
                                   onPressed: () => _cancel(b),
