@@ -32,7 +32,6 @@ jobs:
         run: |
           flutter create --platforms=android --project-name seatswap --org com.seatswap /tmp/scaffold
           cp -r /tmp/scaffold/android ./android
-          rm -f analysis_options.yaml
 
       - name: Patch label, permissions and launcher icons
         run: python3 tool/patch_android.py
@@ -68,8 +67,8 @@ jobs:
       - name: Raise the compileSdk of plugin modules pinned too low
         run: python3 tool/patch_plugins.py
 
-      - name: Analyze (informational)
-        run: flutter analyze || true
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos lib test
 
       - name: Widget tests (boot, setup screen, demo mode, driver side)
         run: flutter test

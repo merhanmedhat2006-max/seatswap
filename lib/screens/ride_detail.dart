@@ -87,7 +87,8 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         await widget.repo.quoteBooking(widget.ride.id, lat, lng, seats: _seats);
     if (fromServer.fromServer || fromServer.price > 0) return fromServer;
     return quoteFor(
-      price: widget.ride.price * _seats,
+      price: widget.ride.price,
+      seats: _seats,
       route: widget.ride.routeLine,
       pickupLat: lat,
       pickupLng: lng,
@@ -117,8 +118,8 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
             // detour, then the total she is agreeing to.
             Text(
               T(
-                  '$_seats مقعد × ${money(widget.ride.price)} = ${money(widget.ride.price * _seats)}',
-                  '$_seats seat(s) × ${money(widget.ride.price)} = ${money(widget.ride.price * _seats)}'),
+                  '$_seats مقعد × ${money(q.price)} = ${money(q.price * _seats)}',
+                  '$_seats seat(s) × ${money(q.price)} = ${money(q.price * _seats)}'),
               style: const TextStyle(fontSize: 12.5, color: C.muted),
             ),
             const SizedBox(height: 8),
@@ -516,7 +517,8 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                 if (_booking == null)
                   Builder(builder: (BuildContext context) {
                     final Quote preview = quoteFor(
-                      price: ride.price * _seats,
+                      price: ride.price,
+                      seats: _seats,
                       route: ride.routeLine,
                       pickupLat: locationService.lat,
                       pickupLng: locationService.lng,

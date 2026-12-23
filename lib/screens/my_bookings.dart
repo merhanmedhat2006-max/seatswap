@@ -9,6 +9,7 @@ import '../skeletons.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ride_detail.dart';
+import 'chat.dart';
 import '../errors.dart';
 import '../placelabel.dart';
 
@@ -280,9 +281,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     try {
       final List<Booking> list = await widget.repo.myBookings();
       final Map<String, int> unread = await widget.repo.unreadCounts();
-      if (mounted) setState(() => _unread = unread);
       if (mounted) {
         setState(() {
+          _unread = unread;
           _bookings = list;
           _loading = false;
         });
@@ -427,7 +428,23 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                               style: const TextStyle(fontSize: 12, color: C.muted),
                             ),
                           const SizedBox(height: 8),
-                          if (b.paymentMethod.isNotEmpty)
+                          if (ride != null && (_unread[b.id] ?? 0) > 0)
+                              TextButton.icon(
+                                icon: const Icon(Icons.chat_outlined),
+                                label: Text(T('رسائل جديدة: ${_unread[b.id]}',
+                                    'Unread messages: ${_unread[b.id]}')),
+                                onPressed: () async {
+                                  await Navigator.of(context).push(MaterialPageRoute<void>(
+                                    builder: (_) => RideChatScreen(
+                                      repo: widget.repo,
+                                      bookingId: b.id,
+                                      counterpartName: ride.driverName,
+                                    ),
+                                  ));
+                                  if (mounted) await _load();
+                                },
+                              ),
+                            if (b.paymentMethod.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 6),
                               child: Row(

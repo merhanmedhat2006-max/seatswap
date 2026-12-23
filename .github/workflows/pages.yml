@@ -1,33 +1,31 @@
-name: pages
-
+name: SeatSwap checks and Pages
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   web:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-
+      - run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Run tests
+        run: flutter test --reporter expanded
       - name: Build web
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -36,10 +34,37 @@ jobs:
           flutter build web --release --base-href /seatswap/ \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
-
-      - uses: actions/configure-pages@v5
+          test -s build/web/main.dart.js
+          test -s build/web/index.html
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: build/web
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Wait for the uploaded site to appear in Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" --jq '.artifacts | map(select(.expired == false)) | length')
+            if [ "$count" = 1 ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::No unique github-pages artifact found"
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@v4

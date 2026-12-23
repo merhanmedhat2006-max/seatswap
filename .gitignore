@@ -9,3 +9,8 @@ build/
 local.properties
 *.jks
 key.properties
+
+test/failures/
+.env
+.env.*
+!.env.example

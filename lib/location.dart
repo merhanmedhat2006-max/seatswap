@@ -56,8 +56,10 @@ class LocationService extends ChangeNotifier {
         return;
       }
       final Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
-        timeLimit: const Duration(seconds: 20),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 20),
+        ),
       );
       lat = position.latitude;
       lng = position.longitude;

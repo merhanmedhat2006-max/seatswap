@@ -102,23 +102,24 @@ double _haversineKm(double lat1, double lng1, double lat2, double lng2) {
 /// The same quote the server would give, computed here.
 Quote quoteFor({
   required double price,
+  int seats = 1,
   required List<List<double>> route,
   double? pickupLat,
   double? pickupLng,
 }) {
   if (route.isEmpty || pickupLat == null || pickupLng == null) {
-    return Quote.plain(price);
+    return Quote(price: price, offrouteKm: 0, surcharge: 0, total: price * seats, onRoute: true);
   }
-  final double off = pointToRouteKm(route, pickupLat, pickupLng);
+  final double off = double.parse(pointToRouteKm(route, pickupLat, pickupLng).toStringAsFixed(2));
   final bool onRoute = off <= kPickupToleranceKm;
   final double chargeable = math.max(0, off - kPickupToleranceKm);
   final double surcharge = double.parse(chargeable.toStringAsFixed(2)) * kSurchargePerKm;
-  final double rounded = double.parse(surcharge.toStringAsFixed(2));
+  final double rounded = double.parse((surcharge * seats).toStringAsFixed(2));
   return Quote(
     price: price,
     offrouteKm: double.parse(chargeable.toStringAsFixed(2)),
     surcharge: rounded,
-    total: double.parse((price + rounded).toStringAsFixed(2)),
+    total: double.parse((price * seats + rounded).toStringAsFixed(2)),
     onRoute: onRoute,
   );
 }

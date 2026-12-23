@@ -295,6 +295,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   // needed an API key (its tiles came back stamped) and OSM's
                   // own server answered with an empty placeholder here.
                   TileLayer(
+                    key: ValueKey('tiles-$_tileKey'),
                     urlTemplate:
                         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
                     userAgentPackageName: 'com.seatswap.seatswap',
@@ -314,6 +315,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                   // every street is just a number. Keyless, and drawn by the
                   // same map engine as the streets.
                   TileLayer(
+                    key: ValueKey('labels-$_tileKey'),
                     urlTemplate:
                         'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
                     userAgentPackageName: 'com.seatswap.seatswap',

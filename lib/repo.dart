@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
@@ -532,7 +531,8 @@ class SupabaseRepo extends SeatRepo {
         return BookResult(
           status: 'refused',
           reason: 'not_enough_seats',
-          available: _intFrom(msg, 'available'),
+          available: (e is PostgrestException ? int.tryParse('${e.details}') : null) ??
+              _intFrom(msg, 'available'),
         );
       }
       rethrow;
@@ -549,7 +549,6 @@ class SupabaseRepo extends SeatRepo {
   @override
   Future<Quote> quoteBooking(String rideId, double? lat, double? lng,
       {int seats = 1}) async {
-    if (lat == null || lng == null) return Quote.plain(0);
     try {
       final Map<String, dynamic> res = mapOf(await client.rpc('quote_seats',
           params: <String, dynamic>{
@@ -931,7 +930,7 @@ class DemoRepo extends SeatRepo {
     id: 'demo-rider',
     fullName: 'ميرهان مدحت',
     role: 'rider',
-    phone: '+201227747802',
+    phone: '',
     commitmentScore: 96,
     lat: 30.1361,
     lng: 31.6125,
@@ -1380,12 +1379,22 @@ class DemoRepo extends SeatRepo {
     double? expectedAmount,
   }) async {
     final Ride ride = _rideById(rideId);
-    if (ride.seatsLeft < seats) {
-      return BookResult(
-          status: 'refused', reason: 'not_enough_seats', available: ride.seatsLeft);
+    if (seats < 1 || seats > 60) throw ArgumentError.value(seats, 'seats');
+    if (!ride.isOpen || ride.departAt.isBefore(DateTime.now())) {
+      throw StateError('ride_closed');
+    }
+    final Booking? existing = _bookings.cast<Booking?>().firstWhere(
+          (Booking? b) => b != null && b.rideId == rideId && b.riderId == profile.id && b.isActive,
+          orElse: () => null,
+        );
+    if (existing != null) {
+      return BookResult(status: existing.status, seatNo: existing.seatNo,
+          seatCount: existing.seatCount, seatNumbers: existing.seatNumbers,
+          amount: existing.amount, surcharge: existing.surcharge, offrouteKm: existing.offrouteKm);
     }
     final Quote quote = quoteFor(
-      price: ride.price * seats,
+      price: ride.price,
+      seats: seats,
       route: ride.routeLine,
       pickupLat: pickupLat,
       pickupLng: pickupLng,
@@ -1398,13 +1407,6 @@ class DemoRepo extends SeatRepo {
     if (expectedAmount != null &&
         (expectedAmount - quote.total).abs() > 0.009) {
       return BookResult(status: 'refused', reason: 'fare_changed');
-    }
-    final Booking? existing = _bookings.cast<Booking?>().firstWhere(
-          (Booking? b) => b != null && b.rideId == rideId && b.riderId == profile.id && b.isActive,
-          orElse: () => null,
-        );
-    if (existing != null) {
-      return BookResult(status: existing.status, seatNo: existing.seatNo);
     }
     // A group that does not fit is refused with the number left, never booked
     // in part; one seat on a full ride waits, the same as the server.
@@ -1475,7 +1477,8 @@ class DemoRepo extends SeatRepo {
       {int seats = 1}) async {
     final Ride ride = _rideById(rideId);
     return quoteFor(
-      price: ride.price * seats,
+      price: ride.price,
+      seats: seats,
       route: ride.routeLine,
       pickupLat: lat,
       pickupLng: lng,
@@ -1485,7 +1488,7 @@ class DemoRepo extends SeatRepo {
   @override
   Future<CancelOutcome> cancel(String bookingId) async {
     final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
-    if (i < 0) return CancelOutcome();
+    if (i < 0 || !_bookings[i].isActive) return CancelOutcome();
     final Booking booking = _bookings[i];
     final Ride ride = _rideById(booking.rideId);
     final bool late = ride.departAt.difference(DateTime.now()) < const Duration(minutes: 60);
@@ -1537,7 +1540,8 @@ class DemoRepo extends SeatRepo {
         promoted = w.riderName;
       }
     }
-    _replaceRide(ride.copyWith(seatsTaken: taken));
+    final int waiting = _bookings.where((b) => b.rideId == ride.id && b.status == 'waitlisted').length;
+    _replaceRide(ride.copyWith(seatsTaken: taken, waitlistCount: waiting));
     if (late) {
       _rider = Profile(
         id: _rider.id,

@@ -40,7 +40,7 @@ class Session extends ChangeNotifier {
   Future<void> _connect() async {
     try {
       if (!_supabaseReady) {
-        await Supabase.initialize(url: AppConfig.url, anonKey: AppConfig.anonKey);
+        await Supabase.initialize(url: AppConfig.url, publishableKey: AppConfig.anonKey);
         _supabaseReady = true;
       }
       boot = Boot.ready;
