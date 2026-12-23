@@ -120,7 +120,7 @@ class _AdminScreenState extends State<AdminScreen> {
           TextButton(
             onPressed: () async {
               await widget.repo.setDocumentStatus(driver.id, docType, 'rejected');
-              if (!mounted) return;
+              if (!mounted || !context.mounted) return;
               Navigator.of(context).pop();
               _load();
             },
@@ -129,7 +129,7 @@ class _AdminScreenState extends State<AdminScreen> {
           FilledButton(
             onPressed: () async {
               await widget.repo.setDocumentStatus(driver.id, docType, 'approved');
-              if (!mounted) return;
+              if (!mounted || !context.mounted) return;
               Navigator.of(context).pop();
               _load();
             },

@@ -109,7 +109,7 @@ class _SeatSwapAppState extends State<SeatSwapApp> {
     }
   }
 
-  /// A link like .../seatswap/#t=<token> opens the public tracking page for
+  /// A link like .../seatswap/`#t=<token>` opens the public tracking page for
   /// anyone, signed in or not. The token travels in the fragment, which no
   /// server ever receives.
   String? get _shareToken {

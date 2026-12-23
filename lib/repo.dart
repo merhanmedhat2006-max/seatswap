@@ -1050,7 +1050,7 @@ class DemoRepo extends SeatRepo {
         departAt: at(now.hour + 1, 5),
         price: 20,
         seatsTotal: 28,
-        seatsTaken: 14,
+        seatsTaken: 16,
         driverId: 'demo-driver',
         driverName: 'أحمد سيد',
         status: 'scheduled',
@@ -1059,7 +1059,7 @@ class DemoRepo extends SeatRepo {
         driverRatingCount: 61,
         lat: 30.1288,
         lng: 31.6301,
-        waitlistCount: 2,
+        waitlistCount: 0,
       ),
       Ride(
         id: 'ride-3',
@@ -1080,7 +1080,7 @@ class DemoRepo extends SeatRepo {
         driverRatingCount: 30,
         lat: 30.1320,
         lng: 31.6050,
-        waitlistCount: 1,
+        waitlistCount: 0,
       ),
       Ride(
         id: 'ride-4',
@@ -1183,6 +1183,7 @@ class DemoRepo extends SeatRepo {
       status: 'confirmed',
       createdAt: now.subtract(const Duration(hours: 2)),
       seatNo: 6,
+      amount: 15,
     ));
 
     _bookings.add(Booking(
@@ -1199,9 +1200,17 @@ class DemoRepo extends SeatRepo {
       seatNumbers: const <int>[15, 16],
       pickupLabel: 'كمبوند انوراما، الشروق',
       offrouteKm: 1.3,
-      surcharge: 6.5,
-      amount: 36.5,
+      surcharge: 13,
+      amount: 53,
     ));
+
+    for (int n = 1; n <= 3; n++) {
+      _bookings.add(Booking(
+        id: 'waiting-$n', rideId: 'ride-4', riderId: 'waiting-rider-$n',
+        riderName: 'راكب $n', status: 'waitlisted', amount: 12,
+        createdAt: now.subtract(Duration(minutes: 5 - n)),
+      ));
+    }
 
     _trips.add(CampusTrip(
       id: 'trip-1',
@@ -1312,22 +1321,7 @@ class DemoRepo extends SeatRepo {
   }) async {
     final Ride r = _rideById(rideId);
     if (seatsTotal < r.seatsTaken) return 'seats_below_booked';
-    _replaceRide(Ride(
-      id: r.id,
-      kind: r.kind,
-      fromLabel: r.fromLabel,
-      toLabel: r.toLabel,
-      departAt: departAt,
-      price: price,
-      seatsTotal: seatsTotal,
-      seatsTaken: r.seatsTaken,
-      driverId: r.driverId,
-      driverName: r.driverName,
-      status: r.status,
-      stops: r.stops,
-      plate: r.plate,
-      operatorName: r.operatorName,
-    ));
+    _replaceRide(r.copyWith(seatsTotal: seatsTotal, price: price, departAt: departAt));
     notifyListeners();
     return null;
   }
@@ -1351,21 +1345,7 @@ class DemoRepo extends SeatRepo {
 
   @override
   Future<void> updateVehicle(String plate, String vehicleType) async {
-    _driver = Profile(
-      id: _driver.id,
-      fullName: _driver.fullName,
-      role: _driver.role,
-      phone: _driver.phone,
-      commitmentScore: _driver.commitmentScore,
-      ratingSum: _driver.ratingSum,
-      ratingCount: _driver.ratingCount,
-      lat: _driver.lat,
-      lng: _driver.lng,
-      licencePath: _driver.licencePath,
-      licenceStatus: _driver.licenceStatus,
-      plate: plate,
-      vehicleType: vehicleType,
-    );
+    _driver = _driver.copyWith(plate: plate, vehicleType: vehicleType);
     notifyListeners();
   }
 
@@ -1492,24 +1472,7 @@ class DemoRepo extends SeatRepo {
     final Booking booking = _bookings[i];
     final Ride ride = _rideById(booking.rideId);
     final bool late = ride.departAt.difference(DateTime.now()) < const Duration(minutes: 60);
-    _bookings[i] = Booking(
-      id: booking.id,
-      rideId: booking.rideId,
-      riderId: booking.riderId,
-      status: 'cancelled',
-      createdAt: booking.createdAt,
-      seatNo: booking.seatNo,
-      seatCount: booking.seatCount,
-      seatNumbers: booking.seatNumbers,
-      riderName: booking.riderName,
-      rated: booking.rated,
-      pickupLabel: booking.pickupLabel,
-      offrouteKm: booking.offrouteKm,
-      surcharge: booking.surcharge,
-      amount: booking.amount,
-      paymentMethod: booking.paymentMethod,
-      paymentStatus: booking.paymentStatus,
-    );
+    _bookings[i] = booking.copyWith(status: 'cancelled');
     String? promoted;
     int taken = ride.seatsTaken;
     if (booking.status == 'confirmed') {
@@ -1543,17 +1506,7 @@ class DemoRepo extends SeatRepo {
     final int waiting = _bookings.where((b) => b.rideId == ride.id && b.status == 'waitlisted').length;
     _replaceRide(ride.copyWith(seatsTaken: taken, waitlistCount: waiting));
     if (late) {
-      _rider = Profile(
-        id: _rider.id,
-        fullName: _rider.fullName,
-        role: _rider.role,
-        phone: _rider.phone,
-        commitmentScore: (_rider.commitmentScore - 8).clamp(0, 100),
-        ratingSum: _rider.ratingSum,
-        ratingCount: _rider.ratingCount,
-        lat: _rider.lat,
-        lng: _rider.lng,
-      );
+      _rider = _rider.copyWith(commitmentScore: (_rider.commitmentScore - 8).clamp(0, 100));
     }
     notifyListeners();
     return CancelOutcome(
@@ -1571,36 +1524,10 @@ class DemoRepo extends SeatRepo {
     final int i = _bookings.indexWhere((Booking b) => b.rideId == rideId && b.riderId == profile.id);
     if (i >= 0) {
       final Booking b = _bookings[i];
-      _bookings[i] = Booking(
-        id: b.id,
-        rideId: b.rideId,
-        riderId: b.riderId,
-        status: b.status,
-        createdAt: b.createdAt,
-        seatNo: b.seatNo,
-        seatCount: b.seatCount,
-        seatNumbers: b.seatNumbers,
-        riderName: b.riderName,
-        rated: true,
-        pickupLabel: b.pickupLabel,
-        offrouteKm: b.offrouteKm,
-        surcharge: b.surcharge,
-        amount: b.amount,
-        paymentMethod: b.paymentMethod,
-        paymentStatus: b.paymentStatus,
-      );
+      _bookings[i] = b.copyWith(rated: true);
     }
-    _driver = Profile(
-      id: _driver.id,
-      fullName: _driver.fullName,
-      role: _driver.role,
-      phone: _driver.phone,
-      commitmentScore: _driver.commitmentScore,
-      ratingSum: _driver.ratingSum + stars,
-      ratingCount: _driver.ratingCount + 1,
-      lat: _driver.lat,
-      lng: _driver.lng,
-    );
+    _driver = _driver.copyWith(ratingSum: _driver.ratingSum + stars,
+        ratingCount: _driver.ratingCount + 1);
     notifyListeners();
   }
 
@@ -1691,17 +1618,7 @@ class DemoRepo extends SeatRepo {
     final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
     if (i < 0) return null;
     final Booking b = _bookings[i];
-    _bookings[i] = Booking(
-      id: b.id,
-      rideId: b.rideId,
-      riderId: b.riderId,
-      status: b.status,
-      createdAt: b.createdAt,
-      seatNo: b.seatNo,
-      riderName: b.riderName,
-      rated: b.rated,
-      pickedUp: true,
-    );
+    _bookings[i] = b.copyWith(pickedUp: true);
     notifyListeners();
     return null;
   }
@@ -1757,16 +1674,13 @@ class DemoRepo extends SeatRepo {
     final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
     if (i < 0) return;
     final Booking b = _bookings[i];
-    _bookings[i] = Booking(
-      id: b.id,
-      rideId: b.rideId,
-      riderId: b.riderId,
-      status: 'no_show',
-      createdAt: b.createdAt,
-      seatNo: b.seatNo,
-      riderName: b.riderName,
-      rated: b.rated,
-    );
+    if (b.status != 'confirmed') return;
+    _bookings[i] = b.copyWith(status: 'no_show');
+    final ride = _rideById(b.rideId);
+    _replaceRide(ride.copyWith(seatsTaken: (ride.seatsTaken - b.seatCount).clamp(0, ride.seatsTotal)));
+    if (b.riderId == _rider.id) {
+      _rider = _rider.copyWith(commitmentScore: (_rider.commitmentScore - 15).clamp(0, 100));
+    }
     notifyListeners();
   }
 
@@ -1950,19 +1864,9 @@ class DemoRepo extends SeatRepo {
     final int i = _bookings.indexWhere((Booking b) => b.id == bookingId);
     if (i < 0) return;
     final Booking b = _bookings[i];
-    _bookings[i] = Booking(
-      id: b.id,
-      rideId: b.rideId,
-      riderId: b.riderId,
-      status: b.status,
-      createdAt: b.createdAt,
-      seatNo: b.seatNo,
-      riderName: b.riderName,
-      rated: b.rated,
-      pickedUp: b.pickedUp,
+    _bookings[i] = b.copyWith(
       paymentMethod: method,
       paymentStatus: method == 'card' ? 'not_connected' : 'pending',
-      amount: b.amount == 0 ? _rideById(b.rideId).price : b.amount,
     );
     notifyListeners();
   }

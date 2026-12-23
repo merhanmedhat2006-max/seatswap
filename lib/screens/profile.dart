@@ -634,7 +634,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: OutlinedButton.icon(
                       onPressed: () async {
                         await locationService.useDevice();
-                        if (!mounted) return;
+                        if (!mounted || !context.mounted) return;
                         setState(() {});
                         if (locationService.permissionDenied) {
                           toast(

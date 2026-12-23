@@ -8,6 +8,7 @@ void main() {
     addTearDown(repo.dispose);
     final result = await repo.book('ride-4');
     expect(result.status, 'waitlisted');
+    expect(result.myPosition, 4);
     final booking = (await repo.myBookings()).singleWhere((b) => b.rideId == 'ride-4');
     expect((await repo.cancel(booking.id)).seatFreed, isFalse);
     expect((await repo.cancel(booking.id)).late, isFalse);
@@ -26,8 +27,28 @@ void main() {
     expect(booked.seatNumbers.toSet(), hasLength(3));
     expect((await repo.book(ride.id)).seatNumbers, booked.seatNumbers);
     final b = (await repo.myBookings()).singleWhere((b) => b.rideId == ride.id);
+    await repo.setPayment(b.id, 'cash');
+    final paid = (await repo.myBookings()).singleWhere((row) => row.id == b.id);
+    expect(paid.seatCount, 3);
+    expect(paid.seatNumbers, booked.seatNumbers);
+    expect(paid.amount, quote.total);
     expect((await repo.cancel(b.id)).seatFreed, isTrue);
     expect((await repo.rides()).singleWhere((r) => r.id == ride.id).seatsLeft, ride.seatsLeft);
+  });
+
+  test('boarding keeps the group, payment choice and pickup details', () async {
+    final repo = DemoRepo();
+    addTearDown(repo.dispose);
+    await repo.setPayment('bk-1', 'wallet');
+    repo.setRole('driver');
+    expect(await repo.markPickup('bk-1', 'wrong'), 'wrong_code');
+    expect(await repo.markPickup('bk-1', DemoRepo.demoBoardingCode), isNull);
+    final group = (await repo.rideBookings('ride-2')).singleWhere((b) => b.id == 'bk-1');
+    expect(group.pickedUp, isTrue);
+    expect(group.seatNumbers, [15, 16]);
+    expect(group.paymentMethod, 'wallet');
+    expect(group.pickupLabel, isNotEmpty);
+    expect(group.amount, 53);
   });
 
   test('an off-route group pays the same per-seat surcharge as a single rider', () {

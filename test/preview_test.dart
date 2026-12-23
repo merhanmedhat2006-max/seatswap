@@ -53,7 +53,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('حسابي'));
     await tester.pumpAndSettle();
-    expect(find.text('اللغة الإنجليزية'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('اللغة الإنجليزية'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('اللغة الإنجليزية'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -71,7 +74,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('حسابي'));
     await tester.pumpAndSettle();
-    expect(find.text('اللغة الإنجليزية'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('اللغة الإنجليزية'), 300,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('اللغة الإنجليزية'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

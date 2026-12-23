@@ -318,7 +318,7 @@ class AdminShell extends StatelessWidget {
       ),
       body: Column(
         children: <Widget>[
-          if (banner != null) banner!,
+          ?banner,
           Expanded(child: AdminScreen(repo: repo)),
         ],
       ),

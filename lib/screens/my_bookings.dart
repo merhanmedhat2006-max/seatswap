@@ -26,7 +26,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Map<String, int> _unread = <String, int>{};
   /// The live tracking link for this booking's ride, if one exists. Kept here
   /// so the revoke button sits next to the share button.
-  ShareState? _share;
+  final Map<String, ShareState> _shares = {};
   /// A booking is past once its ride is finished or cancelled, or the booking
   /// itself is closed. Past rides stay as history, behind a collapsed section.
   bool _isPast(Booking b) {
@@ -169,12 +169,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     return ok == true;
   }
 
-  Future<void> _revokeShare() async {
-    final ShareState? live = _share;
+  Future<void> _revokeShare(String rideId) async {
+    final ShareState? live = _shares[rideId];
     if (live == null) return;
     final bool ok = await widget.repo.revokeRideShare(live.shareId);
     if (!mounted) return;
-    if (ok) setState(() => _share = null);
+    if (ok) setState(() => _shares.remove(rideId));
     toast(
         context,
         ok
@@ -197,7 +197,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       } else if (dest.isNotEmpty) {
         text.writeln('→ $dest');
       }
-      text.writeln('${dateTimeLabel(ride.departAt)}');
+      text.writeln(dateTimeLabel(ride.departAt));
       if (ride.driverName.isNotEmpty) {
         text.writeln('${T('السواق', 'Driver')}: ${ride.driverName}');
       }
@@ -222,13 +222,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
     // The live tracking link: minted only after she agrees to the consent line,
     // and it goes in the message as text so she still chooses who gets it.
-    final ShareState? existing = _share;
+    if (!mounted) return;
+    final ShareState? existing = _shares[b.rideId];
     RideShare? link;
-    if (existing == null) {
-      if (!await _consentToShare()) return;
+    if (existing == null && !widget.repo.isDemo && b.status == 'confirmed' && !_isPast(b)) {
+      if (!await _consentToShare() || !mounted) return;
       link = await widget.repo.createRideShare(b.rideId);
       if (link != null && mounted) {
-        setState(() => _share = ShareState(shareId: link!.shareId, expiresAt: link.expiresAt));
+        setState(() => _shares[b.rideId] = ShareState(shareId: link!.shareId, expiresAt: link.expiresAt));
       }
     }
     if (link != null) {
@@ -239,6 +240,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     // She sees exactly what will go out before it goes: the share sheet opens
     // only after she confirms the words.
     final String body = text.toString().trim();
+    if (!mounted) return;
     final bool? send = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) => AlertDialog(
@@ -258,7 +260,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         ],
       ),
     );
-    if (send != true) return;
+    if (send != true) {
+      if (link != null && mounted) await _revokeShare(b.rideId);
+      return;
+    }
     try {
       await SharePlus.instance.share(ShareParams(text: body));
     } catch (e) {
@@ -281,8 +286,16 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     try {
       final List<Booking> list = await widget.repo.myBookings();
       final Map<String, int> unread = await widget.repo.unreadCounts();
+      if (!mounted) return;
+      final active = list.where((b) => b.status == 'confirmed' && !_isPast(b));
+      final links = await Future.wait(active.map((b) async =>
+          MapEntry(b.rideId, await widget.repo.myRideShare(b.rideId))));
       if (mounted) {
         setState(() {
+          for (final link in links) {
+            if (link.value != null) _shares[link.key] = link.value!;
+          }
+          _shares.removeWhere((_, v) => v.expiresAt?.isBefore(DateTime.now()) ?? false);
           _unread = unread;
           _bookings = list;
           _loading = false;
@@ -485,7 +498,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                 ),
                               ),
                             ),
-                          Row(
+                          Wrap(
                             children: <Widget>[
                               TextButton.icon(
                                 onPressed: () => _showCode(b),
@@ -502,9 +515,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                               ),
                               // Killing the link sits right next to the button
                               // that made it: she should not have to hunt for it.
-                              if (_share != null)
+                              if (_shares.containsKey(b.rideId))
                                 TextButton.icon(
-                                  onPressed: _revokeShare,
+                                  onPressed: () => _revokeShare(b.rideId),
                                   icon: const Icon(Icons.link_off, size: 18,
                                       color: C.red),
                                   label: Text(

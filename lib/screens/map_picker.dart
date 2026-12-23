@@ -99,7 +99,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                     foregroundColor: C.navy,
                     onPressed: () async {
                       await locationService.useDevice();
-                      if (!mounted) return;
+                      if (!mounted || !context.mounted) return;
                       if (locationService.permissionDenied) {
                         toast(context,
                             T('مفيش إذن للموقع، دوسي على النقطة اللي انتي فيها',

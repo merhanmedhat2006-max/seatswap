@@ -437,7 +437,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                                   return;
                                 }
                                 await locationService.useDevice();
-                                if (!mounted) return;
+                                if (!mounted || !context.mounted) return;
                                 if (locationService.permissionDenied) {
                                   toast(
                                       context,
@@ -574,7 +574,7 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           try {
                             await widget.repo.resumeSharing(widget.ride.id);
                           } catch (e) {
-                            if (!mounted) return;
+                            if (!mounted || !context.mounted) return;
                             toast(context, friendly(e,
                                 fallback: T('مش قادر أشغل المشاركة تاني',
                                     'Could not start sharing again')));
@@ -584,9 +584,12 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           sharingService.noteResumed(widget.ride.id);
                           setState(() => _stopped = false);
                           _timer ??=
-                              Timer.periodic(const Duration(seconds: 15), (_) => _push());
+                              Timer.periodic(const Duration(seconds: 15), (_) {
+                                _push();
+                                _loadRiders();
+                              });
                           await _push();
-                          if (!mounted) return;
+                          if (!mounted || !context.mounted) return;
                           toast(
                               context,
                               T('مشاركتك رجعت شغالة، مكانك ظاهر تاني',
@@ -596,12 +599,17 @@ class _LiveRideMapScreenState extends State<LiveRideMapScreen> {
                           sharingService.noteStopped(widget.ride.id);
                           setState(() => _stopped = true);
                           _timer?.cancel();
+                          _timer = null;
                           try {
                             await widget.repo.stopSharing(widget.ride.id);
                           } catch (_) {
-                            // stopping locally still ends my sharing
+                            if (mounted && context.mounted) {
+                              toast(context, T('المشاركة وقفت على جهازك. تعذّر تأكيد الإيقاف على الخادم.',
+                                  'Stopped locally. The server did not confirm the stop.'));
+                            }
+                            return;
                           }
-                          if (mounted) {
+                          if (mounted && context.mounted) {
                             toast(
                                 context,
                                 T('وقفت مشاركة موقعك، ومش هتظهر لحد تاني',

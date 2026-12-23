@@ -77,7 +77,7 @@ class _DriverRidesScreenState extends State<DriverRidesScreen> {
   }
 
   Future<void> _newRide() async {
-    if (!await _documentsComplete()) return;
+    if (!await _documentsComplete() || !mounted) return;
     final bool? created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,

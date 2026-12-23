@@ -260,15 +260,15 @@ class Ride {
     return haversineKm(me.lat!, me.lng!, lat!, lng!);
   }
 
-  Ride copyWith({int? seatsTaken, int? waitlistCount, String? status}) {
+  Ride copyWith({DateTime? departAt, double? price, int? seatsTotal, int? seatsTaken, int? waitlistCount, String? status}) {
     return Ride(
       id: id,
       kind: kind,
       fromLabel: fromLabel,
       toLabel: toLabel,
-      departAt: departAt,
-      price: price,
-      seatsTotal: seatsTotal,
+      departAt: departAt ?? this.departAt,
+      price: price ?? this.price,
+      seatsTotal: seatsTotal ?? this.seatsTotal,
       seatsTaken: seatsTaken ?? this.seatsTaken,
       driverId: driverId,
       driverName: driverName,
@@ -280,6 +280,8 @@ class Ride {
       driverRatingCount: driverRatingCount,
       driverVerified: driverVerified,
       driverVehicleType: driverVehicleType,
+      driverVehiclePath: driverVehiclePath,
+      driverAvatarPath: driverAvatarPath,
       lat: lat,
       lng: lng,
       waitlistCount: waitlistCount ?? this.waitlistCount,
@@ -412,7 +414,7 @@ class Booking {
     }
   }
 
-  Booking copyWith({String? status, bool? pickedUp, bool? rated, String? paymentStatus}) {
+  Booking copyWith({String? status, bool? pickedUp, bool? rated, String? paymentMethod, String? paymentStatus}) {
     return Booking(
       id: id,
       rideId: rideId,
@@ -424,7 +426,12 @@ class Booking {
       rated: rated ?? this.rated,
       pickedUp: pickedUp ?? this.pickedUp,
       ride: ride,
-      paymentMethod: paymentMethod,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      seatCount: seatCount,
+      seatNumbers: seatNumbers,
+      pickupLabel: pickupLabel,
+      offrouteKm: offrouteKm,
+      surcharge: surcharge,
       paymentStatus: paymentStatus ?? this.paymentStatus,
       cancelReason: cancelReason,
       amount: amount,

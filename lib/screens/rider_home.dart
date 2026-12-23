@@ -159,7 +159,7 @@ class _RiderHomeState extends State<RiderHome> {
                     max: 50,
                     divisions: 49,
                     activeColor: C.cyan,
-                    label: '${_maxKm.toStringAsFixed(1)}',
+                    label: _maxKm.toStringAsFixed(1),
                     onChanged: (double v) {
                       setSheet(() => _maxKm = v);
                       setState(() {});
@@ -173,7 +173,7 @@ class _RiderHomeState extends State<RiderHome> {
                     max: 200,
                     divisions: 40,
                     activeColor: C.cyan,
-                    label: '${_maxPrice.toStringAsFixed(0)}',
+                    label: _maxPrice.toStringAsFixed(0),
                     onChanged: (double v) {
                       setSheet(() => _maxPrice = v);
                       setState(() {});
@@ -475,15 +475,15 @@ class RideCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
             children: <Widget>[
               _mini(Icons.schedule, '${clockTime(ride.departAt)} · ${relativeMinutes(ride.departAt)}'),
-              const SizedBox(width: 12),
               _mini(Icons.event_seat_outlined,
                   ride.isFull ? T('ممتلئ', 'Full') : T('${ride.seatsLeft} فاضي', '${ride.seatsLeft} left')),
               if (distance != null) ...<Widget>[
-                const SizedBox(width: 12),
-                _mini(Icons.near_me_outlined, km(distance!)),
+                  _mini(Icons.near_me_outlined, km(distance!)),
               ],
             ],
           ),
